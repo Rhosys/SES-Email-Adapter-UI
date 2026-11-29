@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import { useQuarantineQuery } from '@/composables/useQuarantineQueries'
 
-defineProps<{ tab: 'active' | 'archived' | 'all'; refreshing?: boolean; lastRefreshedAt?: string | null }>()
+const props = defineProps<{ tab: 'active' | 'archived' | 'all'; refreshing?: boolean; lastRefreshedAt?: string | null }>()
 defineEmits<{ refresh: [] }>()
 
 const { quarantineVisible } = useQuarantineQuery(() => ({
@@ -29,12 +30,19 @@ const messages = {
       'Not a single electron has graced this inbox. Send yourself something \u2014 we will not judge.',
   },
 }
+
+const refreshingMessage = {
+  primary: 'Checking for new mail\u2026',
+  secondary: 'Hang tight while we look for anything new. Emails will show up here as soon as we find them.',
+}
+
+const message = computed(() => (props.refreshing ? refreshingMessage : messages[props.tab]))
 </script>
 
 <template>
   <div class="py-20 text-center">
-    <p class="text-base font-medium text-ctp-text">{{ messages[tab].primary }}</p>
-    <p class="mx-auto mt-2 max-w-sm text-sm text-ctp-subtext0">{{ messages[tab].secondary }}</p>
+    <p class="text-base font-medium text-ctp-text">{{ message.primary }}</p>
+    <p class="mx-auto mt-2 max-w-sm text-sm text-ctp-subtext0">{{ message.secondary }}</p>
 
     <RouterLink
       v-if="tab === 'active' && quarantineVisible.length > 0"
