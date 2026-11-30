@@ -66,7 +66,24 @@ const loading = computed(() => threadListQuery.isLoading.value)
 // Same underlying state as `loading` — just held for a minimum 100ms once shown, so a
 // fetch that resolves from cache in a handful of ms doesn't register as a skeleton flash.
 const loadingDisplay = useHoldTrue(loading, 100)
-const refreshing = computed(() => threadListQuery.isFetching.value)
+// Shown for at least 100ms per fetch: a waiter starts when the fetch starts and is
+// awaited once it finishes, so a fast refetch doesn't flash the refreshing state.
+const REFRESH_MIN_MS = 100
+const refreshing = ref(threadListQuery.isFetching.value)
+let refreshWaiter: Promise<void> = Promise.resolve()
+watch(
+  () => threadListQuery.isFetching.value,
+  async (fetching) => {
+    if (fetching) {
+      refreshWaiter = new Promise((resolve) => setTimeout(resolve, REFRESH_MIN_MS))
+      refreshing.value = true
+      return
+    }
+    const waiter = refreshWaiter
+    await waiter
+    if (waiter === refreshWaiter && !threadListQuery.isFetching.value) refreshing.value = false
+  },
+)
 const error = computed(() => threadListQuery.error.value?.message ?? null)
 
 // Filter out threads that are optimistically hidden (deferred delete/block pending)
