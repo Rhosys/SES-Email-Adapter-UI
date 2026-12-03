@@ -70,6 +70,11 @@ const profileSubTab = ref<ProfileSubTab>('configuration')
 type EmailSubTab = 'email' | 'inbound' | 'forwarding' | 'domains'
 const emailSubTab = ref<EmailSubTab>('email')
 
+async function addAdditionalDomain() {
+  await switchTab('email-forwarding')
+  setEmailSubTab('domains')
+}
+
 function setEmailSubTab(sub: EmailSubTab) {
   emailSubTab.value = sub
   void router.replace(`/settings/email-forwarding${sub !== 'email' ? `?tab=${sub}` : ''}`)
@@ -1742,6 +1747,16 @@ useGestureHandler(settingsContentRef, {
 
       <!-- ── Email addresses tab ────────────────────────────────────────── -->
       <section v-else-if="activeTab === 'emails'">
+        <div class="mb-4 flex items-center justify-between gap-4 rounded-lg border border-ctp-surface1 bg-ctp-mantle p-4">
+          <p class="text-sm text-ctp-text">Want addresses on another domain?</p>
+          <button
+            type="button"
+            class="shrink-0 rounded-lg border border-ctp-surface1 px-3 py-1.5 text-xs text-ctp-text transition-colors hover:border-ctp-mauve"
+            @click="addAdditionalDomain"
+          >
+            Add an additional domain
+          </button>
+        </div>
         <div
           v-if="aliasError"
           class="mb-4 rounded border border-ctp-red bg-ctp-red/10 px-3 py-2 text-xs text-ctp-red"
