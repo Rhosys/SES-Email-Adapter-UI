@@ -509,24 +509,29 @@ async function loadDomains() {
   if (result.isOk()) domains.value = result.value
 }
 
+function upsertDomain(domain: Domain & { records?: DnsRecord[] }) {
+  domains.value = domains.value.some((d) => d.domainId === domain.domainId)
+    ? domains.value.map((d) => (d.domainId === domain.domainId ? domain : d))
+    : [...domains.value, domain]
+}
+
 async function addDomain() {
-  if (!accountStore.accountId || !newDomain.value.trim()) return
+  const requested = newDomain.value.trim().toLowerCase()
+  if (!accountStore.accountId || !requested) return
   addDomainPending.value = true
-  const result = await api.addDomain(accountStore.accountId, { domain: newDomain.value.trim() })
-  addDomainPending.value = false
-  if (result.isErr()) return
-  const added = result.value
-  domains.value = [...domains.value, added]
-  newDomain.value = ''
-  // Fetch DNS records and open setup dialog
-  const detail = await api.recheckDomain(accountStore.accountId, added.domainId)
-  if (detail.isOk()) {
-    const updated = detail.value
-    domains.value = domains.value.map((d) => (d.domainId === added.domainId ? updated : d))
-    dnsSetupDomain.value = updated
-  } else {
-    dnsSetupDomain.value = added
+  // Re-adding a domain the account already has is a request to re-check it, not a second entry.
+  const existing = domains.value.find((d) => d.domain.toLowerCase() === requested)
+  const added = existing ?? await api.addDomain(accountStore.accountId, { domain: requested }).then((r) => (r.isOk() ? r.value : null))
+  if (!added) {
+    addDomainPending.value = false
+    return
   }
+  upsertDomain(added)
+  newDomain.value = ''
+  const detail = await api.recheckDomain(accountStore.accountId, added.domainId)
+  addDomainPending.value = false
+  if (detail.isOk()) upsertDomain(detail.value)
+  dnsSetupDomain.value = detail.isOk() ? detail.value : added
 }
 
 async function openDnsSetup(domain: Domain & { records?: DnsRecord[] }) {
@@ -2401,7 +2406,7 @@ useGestureHandler(settingsContentRef, {
                   <AsyncButton
                     v-if="!domain.receivingSetupComplete || !domain.senderSetupComplete"
                     :action="() => recheckDomain(domain.domainId)"
-                    class="px-3 py-1.5 text-xs text-ctp-subtext1 hover:border-ctp-surface2 hover:text-ctp-text"
+                    class="btn hover:border-ctp-mauve hover:text-ctp-mauve"
                   >
                     Re-check DNS
                   </AsyncButton>

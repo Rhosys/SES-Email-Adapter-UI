@@ -23,6 +23,11 @@ const STATUS_COLORS: Record<string, string> = {
   failing: 'text-ctp-red',
   pending: 'text-ctp-subtext0',
 }
+
+/** A record that does not exist yet is still waiting on the customer, so it reads as pending rather than broken. */
+function displayStatus(rec: DnsRecord): DnsRecord['status'] {
+  return rec.status === 'failing' && !rec.currentValue ? 'pending' : rec.status
+}
 </script>
 
 <template>
@@ -46,9 +51,9 @@ const STATUS_COLORS: Record<string, string> = {
         <span
           v-if="rechecked"
           class="shrink-0 text-xs font-medium"
-          :class="STATUS_COLORS[rec.status] ?? 'text-ctp-subtext0'"
+          :class="STATUS_COLORS[displayStatus(rec)] ?? 'text-ctp-subtext0'"
         >
-          {{ rec.status }}
+          {{ displayStatus(rec) }}
         </span>
       </div>
       <div class="space-y-1">
@@ -72,7 +77,7 @@ const STATUS_COLORS: Record<string, string> = {
       <AsyncButton
         :action="handleRecheck"
         :disabled="recheckPending"
-        class="px-3 py-1.5 text-xs text-ctp-subtext0 hover:border-ctp-surface2 hover:text-ctp-text"
+        class="btn hover:border-ctp-mauve hover:text-ctp-mauve"
       >
         Re-check DNS
       </AsyncButton>
