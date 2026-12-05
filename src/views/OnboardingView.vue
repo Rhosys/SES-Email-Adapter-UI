@@ -228,7 +228,7 @@ async function submitDomain() {
   addingDomain.value = false
   if (result.isErr()) { domainApiError.value = result.error.message; return }
   domainId.value = result.value.domainId
-  // Records will be fetched on recheck — addDomain returns Domain without records
+  dnsRecords.value = result.value.records
   domainAdded.value = true
   await recheckDns()
 }

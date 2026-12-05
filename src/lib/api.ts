@@ -17,6 +17,7 @@ import type {
   CreateRuleBody,
   CreateViewBody,
   Domain,
+  DomainWithRecords,
   EmailTemplate,
   ExternalMailExchange,
   ForwardingTarget,
@@ -553,8 +554,8 @@ export const api = {
     return result.map((w) => w.domains)
   },
 
-  addDomain(accountId: string, body: { domain: string }): Promise<Result<Domain, ApiError>> {
-    return request<Domain>(`/accounts/${accountId}/domains`, {
+  addDomain(accountId: string, body: { domain: string }): Promise<Result<DomainWithRecords, ApiError>> {
+    return request<DomainWithRecords>(`/accounts/${accountId}/domains`, {
       method: 'POST',
       body: JSON.stringify(body),
     })

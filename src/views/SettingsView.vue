@@ -528,10 +528,12 @@ async function addDomain() {
   }
   upsertDomain(added)
   newDomain.value = ''
-  const detail = await api.recheckDomain(accountStore.accountId, added.domainId)
+  // Adding a new domain already ran the server's verification; only an existing one needs re-checking.
+  const detail = existing ? await api.recheckDomain(accountStore.accountId, existing.domainId) : null
   addDomainPending.value = false
-  if (detail.isOk()) upsertDomain(detail.value)
-  dnsSetupDomain.value = detail.isOk() ? detail.value : added
+  const verified = detail?.isOk() ? detail.value : added
+  upsertDomain(verified)
+  dnsSetupDomain.value = verified
 }
 
 async function openDnsSetup(domain: Domain & { records?: DnsRecord[] }) {
