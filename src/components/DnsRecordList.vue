@@ -28,6 +28,11 @@ const STATUS_COLORS: Record<string, string> = {
 function displayStatus(rec: DnsRecord): DnsRecord['status'] {
   return rec.status === 'failing' && !rec.currentValue ? 'pending' : rec.status
 }
+
+/** A verified record's current value is just the expected one again, so only a mismatch is worth showing. */
+function hasWrongValue(rec: DnsRecord): boolean {
+  return rec.status !== 'verified' && !!rec.currentValue && rec.currentValue !== rec.value
+}
 </script>
 
 <template>
@@ -39,7 +44,8 @@ function displayStatus(rec: DnsRecord): DnsRecord['status'] {
     <div
       v-for="(rec, i) in records"
       :key="i"
-      class="rounded-lg border border-ctp-surface1 p-3"
+      class="rounded-lg border p-3"
+      :class="rechecked && hasWrongValue(rec) ? 'border-ctp-red/60' : 'border-ctp-surface1'"
     >
       <div class="mb-2 flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
@@ -59,12 +65,14 @@ function displayStatus(rec: DnsRecord): DnsRecord['status'] {
       <div class="space-y-1">
         <p class="text-xs text-ctp-subtext1">Expected:</p>
         <CopyInput :value="rec.value" mono />
-        <template v-if="rechecked && rec.currentValue">
-          <p class="mt-1 text-xs" :class="rec.status === 'failing' ? 'text-ctp-red' : 'text-ctp-subtext1'">
-            Current{{ rec.status === 'failing' ? ' (invalid)' : '' }}:
-          </p>
-          <p class="break-all font-mono text-xs text-ctp-subtext0">{{ rec.currentValue }}</p>
-        </template>
+        <div
+          v-if="rechecked && hasWrongValue(rec)"
+          role="alert"
+          class="mt-2 rounded-md border border-ctp-red/60 bg-ctp-red/10 px-2.5 py-2"
+        >
+          <p class="text-xs font-medium text-ctp-red">Currently set to a different value — replace it with the expected value above:</p>
+          <p class="mt-1 break-all font-mono text-xs text-ctp-red line-through">{{ rec.currentValue }}</p>
+        </div>
       </div>
     </div>
 
