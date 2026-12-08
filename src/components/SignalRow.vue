@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import type { Signal } from '@/types/server'
 import { isEmailSignal, isInboundEmailSignal } from '@/lib/signal-guards'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 
 const props = defineProps<{ signal: Signal }>()
 
@@ -55,6 +56,8 @@ function viewOriginal() {
       <span class="font-medium text-ctp-text">{{ subjectLine }}</span>
       <span v-if="snippet"> · {{ snippet }}</span>
     </span>
+
+    <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
 
     <!-- Timestamp -->
     <span class="shrink-0 text-ctp-subtext0">{{ sentAt }}</span>

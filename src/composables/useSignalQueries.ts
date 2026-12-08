@@ -4,6 +4,8 @@ import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { draftCreated, draftDiscarded, emailSent, rsvpSent } from '@/lib/recentActionText'
 import type { Signal, CreateDraftSignalBody } from '@/types/server'
 
 type InfiniteSignalData = {
@@ -47,6 +49,7 @@ export function useSignalListQuery(threadId: () => string | undefined) {
 export function useCreateDraft() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async ({ threadId, body }: { threadId: string; body: CreateDraftSignalBody }) =>
@@ -55,6 +58,7 @@ export function useCreateDraft() {
     // it replies to (the list is newest-first, so "above" means earlier in the array)
     // instead of refetching the list.
     onSuccess: (draft, { threadId, body }) => {
+      recentActions.record(draftCreated(draft, body.to))
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),
@@ -87,6 +91,7 @@ export function useCreateDraft() {
 export function useDeleteDraft() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async ({ threadId, signalId }: { threadId: string; signalId: string }) =>
@@ -96,6 +101,7 @@ export function useDeleteDraft() {
       const key = queryKeys.signals.byThread(accountId, threadId)
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<InfiniteSignalData>(key)
+      const draft = previous?.pages.flatMap((p) => p.signals).find((s) => s?.signalId === signalId)
       queryClient.setQueryData<InfiniteSignalData>(key, (old) => {
         if (!old?.pages) return old
         return {
@@ -106,7 +112,7 @@ export function useDeleteDraft() {
           })),
         }
       })
-      return { previous, key }
+      return { previous, key, draft }
     },
     onError: (_err, _vars, context) => {
       if (context?.previous) {
@@ -114,18 +120,23 @@ export function useDeleteDraft() {
       }
     },
     // The optimistic removal above is the whole change — nothing to reconcile on success.
+    onSuccess: (_data, _vars, context) => {
+      if (context?.draft) recentActions.record(draftDiscarded(context.draft))
+    },
   })
 }
 
 export function useSendSignal() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async ({ threadId, signalId }: { threadId: string; signalId: string }) =>
       unwrap(await api.sendSignal(accountStore.accountId!, threadId, signalId)),
     // Commit the server's response — the now-sent Signal — instead of refetching.
     onSuccess: (signal, { threadId }) => {
+      recentActions.record(emailSent(signal))
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),
@@ -147,6 +158,7 @@ export function useSendSignal() {
 export function useRsvpSignal() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async ({ threadId, signalId, response }: { threadId: string; signalId: string; response: 'accepted' | 'declined' | 'tentative' }) =>
@@ -185,7 +197,8 @@ export function useRsvpSignal() {
       }
     },
     // Commit the server's response — the confirmed rsvpStatus — over the optimistic guess.
-    onSuccess: (signal, { threadId }) => {
+    onSuccess: (signal, { threadId, response }) => {
+      recentActions.record(rsvpSent(signal, response))
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),

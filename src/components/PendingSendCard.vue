@@ -6,12 +6,16 @@ import { isOutboundEmailSignal } from '@/lib/signal-guards'
 import { usePendingSendCountdown } from '@/composables/usePendingSend'
 import type { Signal } from '@/types/server'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { sendCancelled } from '@/lib/recentActionText'
 
 const props = defineProps<{ signal: Signal }>()
 const emit = defineEmits<{ cancelled: [] }>()
 
 const accountStore = useAccountStore()
 const { updateSignal } = useSignalStoreMutator()
+const recentActions = useRecentActionsStore()
 
 const { cancellable, remainingSeconds } = usePendingSendCountdown(props.signal)
 
@@ -22,6 +26,7 @@ const toLabel = emailData?.to?.map((e) => e.address).join(', ') ?? ''
 async function cancelSend() {
   if (!accountStore.accountId || !props.signal.threadId) return
   const result = await api.patchSignal(accountStore.accountId, props.signal.threadId, props.signal.signalId, { status: 'draft' })
+  if (result.isOk()) recentActions.record(sendCancelled(result.value))
   if (result.isOk() && props.signal.threadId) {
     updateSignal(props.signal.threadId, result.value)
   }
@@ -33,7 +38,10 @@ async function cancelSend() {
   <div class="rounded-lg border border-ctp-peach/40 bg-ctp-mantle">
     <!-- Banner -->
     <div class="flex items-center justify-between rounded-t-lg bg-ctp-peach/10 px-4 py-2">
-      <span class="text-sm font-medium text-ctp-green">Sent</span>
+      <span class="flex items-center gap-2">
+        <span class="text-sm font-medium text-ctp-green">Sent</span>
+        <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+      </span>
       <span v-if="cancellable" class="text-xs text-ctp-subtext0">
         Undo available for {{ remainingSeconds }}s
       </span>

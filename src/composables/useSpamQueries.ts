@@ -4,6 +4,8 @@ import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { blockedDeleted } from '@/lib/recentActionText'
 import type { BlockedSignal } from '@/types/server'
 
 export interface SpamFilters {
@@ -60,6 +62,7 @@ export function useSpamQuery(filters: () => SpamFilters) {
 export function useDeleteSpamSignal() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (signalId: string) =>
@@ -68,6 +71,10 @@ export function useDeleteSpamSignal() {
       const accountId = accountStore.accountId!
       await queryClient.cancelQueries({ queryKey: queryKeys.spam.all(accountId) })
       const previous = queryClient.getQueriesData({ queryKey: queryKeys.spam.all(accountId) })
+      const signal = previous
+        .flatMap(([, data]) => (data as { pages?: Array<{ signals: BlockedSignal[] }> } | undefined)?.pages ?? [])
+        .flatMap((page) => page.signals)
+        .find((s) => s?.signalId === signalId)
       queryClient.setQueriesData(
         { queryKey: queryKeys.spam.all(accountId) },
         (old: unknown) => {
@@ -82,7 +89,7 @@ export function useDeleteSpamSignal() {
           }
         },
       )
-      return { previous }
+      return { previous, signal }
     },
     onError: (_err, _signalId, context) => {
       if (context?.previous) {
@@ -90,6 +97,9 @@ export function useDeleteSpamSignal() {
           queryClient.setQueryData(key, data)
         }
       }
+    },
+    onSuccess: (_data, _signalId, context) => {
+      if (context?.signal) recentActions.record(blockedDeleted(context.signal))
     },
   })
 }

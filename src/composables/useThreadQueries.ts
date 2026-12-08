@@ -5,6 +5,8 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { patchThreadCache, removeThreadFromLists, upsertThreadCache } from '@/lib/threadCache'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { threadArchived, threadUnarchived, threadUnsubscribed } from '@/lib/recentActionText'
 import type { Thread, ThreadStatus } from '@/types/server'
 
 type InfiniteThreadData = {
@@ -86,6 +88,7 @@ export function useThreadDetailQuery(threadId: () => string | undefined) {
 function useThreadStatusMutation(targetStatus: ThreadStatus) {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (threadId: string) =>
@@ -125,6 +128,8 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
     onSuccess: (thread) => {
       const accountId = accountStore.accountId!
       upsertThreadCache(queryClient, accountId, thread)
+      if (targetStatus === 'archived') recentActions.record(threadArchived(thread.threadId, thread))
+      else if (targetStatus === 'active') recentActions.record(threadUnarchived(thread.threadId, thread))
     },
   })
 }
@@ -133,13 +138,20 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
 function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (threadIds: string[]) => {
       const accountId = accountStore.accountId!
-      await Promise.all(
+      return Promise.all(
         threadIds.map((id) => api.patchThread(accountId, id, { status: targetStatus }).then(unwrap)),
       )
+    },
+    onSuccess: (threads) => {
+      for (const thread of threads) {
+        if (targetStatus === 'archived') recentActions.record(threadArchived(thread.threadId, thread, threads.length))
+        else if (targetStatus === 'active') recentActions.record(threadUnarchived(thread.threadId, thread))
+      }
     },
     onMutate: async (threadIds) => {
       const accountId = accountStore.accountId!
@@ -313,12 +325,15 @@ export function useSnoozeThread() {
 export function useUnsubscribeThread() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (threadId: string) =>
       unwrap(await api.unsubscribeThread(accountStore.accountId!, threadId)),
-    onSuccess: (_data, threadId) => {
+    onSuccess: (data, threadId) => {
       const accountId = accountStore.accountId!
+      const thread = queryClient.getQueryData<Thread>(queryKeys.threads.detail(accountId, threadId))
+      recentActions.record(threadUnsubscribed(threadId, thread, data.url))
       removeThreadFromLists(queryClient, accountId, threadId)
     },
   })

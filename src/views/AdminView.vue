@@ -4,6 +4,8 @@ import { api } from '@/lib/api'
 import { safeStringify } from '@/lib/logger'
 import { useAccountStore } from '@/stores/account'
 import { useLogStore } from '@/stores/logs'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { reprocessed, sendCancelled } from '@/lib/recentActionText'
 import { getUndoExpiresAt } from '@/composables/usePendingSend'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import JsonView from '@/components/ui/JsonView.vue'
@@ -11,6 +13,7 @@ import BuildInfo from '@/components/BuildInfo.vue'
 import type { Thread, Signal, HealthCheckValidation, HealthCheckStatus } from '@/types/server'
 
 const accountStore = useAccountStore()
+const recentActions = useRecentActionsStore()
 const logStore = useLogStore()
 
 // ── Log history (last hour) — on-device investigation aid ──────────────────
@@ -126,7 +129,10 @@ async function cancelPendingSend() {
   if (!accountId || !signal.value) return
   const threadId = signal.value.threadId ?? 'QUARANTINED'
   const result = await api.patchSignal(accountId, threadId, signal.value.signalId, { status: 'draft' })
-  if (result.isOk()) signal.value = result.value
+  if (result.isOk()) {
+    recentActions.record(sendCancelled(result.value))
+    signal.value = result.value
+  }
 }
 
 async function reprocess() {
@@ -142,6 +148,7 @@ async function reprocess() {
   reprocessing.value = true
   const result = await api.reprocessSignal(accountId, threadId, signal.value.signalId)
   if (result.isOk()) {
+    recentActions.record(reprocessed(previousSignal.value ?? result.value, result.value))
     signal.value = result.value
     if (result.value.threadId) {
       const threadResult = await api.getThread(accountId, result.value.threadId)

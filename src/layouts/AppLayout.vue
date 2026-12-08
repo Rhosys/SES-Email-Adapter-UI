@@ -9,6 +9,7 @@ import AppNavbar from '@/components/AppNavbar.vue'
 import SearchInputShell, { SEARCH_FIELD_CLASS } from '@/components/SearchInputShell.vue'
 import ActionBadge from '@/components/ActionBadge.vue'
 import ToastStack from '@/components/ToastStack.vue'
+import RecentActionsCallout from '@/components/RecentActionsCallout.vue'
 import FeatureTour from '@/components/FeatureTour.vue'
 import OnboardingCoach from '@/components/OnboardingCoach.vue'
 import ShortcutHelpOverlay from '@/components/ShortcutHelpOverlay.vue'
@@ -427,6 +428,8 @@ onMounted(async () => {
           </SearchInputShell>
         </template>
       </AppNavbar>
+
+      <RecentActionsCallout />
 
       <div id="main-content" class="flex-1 overflow-y-scroll">
         <RouterView />
