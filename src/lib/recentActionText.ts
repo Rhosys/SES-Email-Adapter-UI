@@ -63,12 +63,12 @@ export function sendCancelled(signal: Signal): RecentActionInput {
 
 // ─── Calendar ────────────────────────────────────────────────────────────────
 
-const RSVP_VERB = { accepted: 'Accepted', declined: 'Declined', tentative: 'Tentative' } as const
+const RSVP_VERB = { accepted: 'Accepted', declined: 'Declined', tentative: 'Tentatively accepted' } as const
 
 export function rsvpSent(signal: Signal, response: keyof typeof RSVP_VERB): RecentActionInput {
   const when = signal.type === 'calendar_event' ? ` for ${formatWhen(signal.data.startTime)}` : ''
   const organizer = signal.type === 'calendar_event' && signal.data.organizer ? ` and notified ${signal.data.organizer}` : ''
-  const answer = response === 'tentative' ? 'Replied "tentative" to' : RSVP_VERB[response]
+  const answer = RSVP_VERB[response]
   return entry(ref(signal), RSVP_VERB[response], `${answer} the invitation${when}${organizer}.`)
 }
 

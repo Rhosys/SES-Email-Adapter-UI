@@ -18,7 +18,7 @@ export interface RecentAction {
   threadId?: string
   /** Signal subject/title (or thread subject for thread-level actions). */
   title: string
-  /** Single word, shown in the badge: "Sent", "Archived", … */
+  /** Past-tense action, shown in the badge as "Just <verb>": "Sent", "Archived", … */
   verb: string
   /** Full sentence, shown in the recent-changes list. */
   description: string

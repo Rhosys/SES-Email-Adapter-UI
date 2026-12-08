@@ -121,7 +121,7 @@ describe('RecentlyUpdatedBadge & RecentActionsCallout', () => {
     useAccountStore().account = account
   })
 
-  it('shows "✨ <Verb>" only on a recently changed signal', async () => {
+  it('shows "Just <verb>" only on a recently changed signal', async () => {
     const changed = mount(RecentlyUpdatedBadge, { props: { signalId: 'sig_1', threadId: 'thr_1' } })
     const other = mount(RecentlyUpdatedBadge, { props: { signalId: 'sig_2', threadId: 'thr_9' } })
     expect(changed.find('[data-testid="recently-updated-badge"]').exists()).toBe(false)
@@ -129,7 +129,7 @@ describe('RecentlyUpdatedBadge & RecentActionsCallout', () => {
     useRecentActionsStore().record(emailSent(outbound()))
     await nextTick()
 
-    expect(changed.text()).toBe('✨Sent')
+    expect(changed.text()).toBe('Just sent')
     expect(other.find('[data-testid="recently-updated-badge"]').exists()).toBe(false)
   })
 

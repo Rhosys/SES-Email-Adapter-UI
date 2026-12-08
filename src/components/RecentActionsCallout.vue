@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRecentActionsStore, type RecentAction } from '@/stores/recentActions'
 import { formatRelativeTime } from '@/composables/useFormattedTime'
+import PulseDot from '@/components/ui/PulseDot.vue'
 
 // Slim bar at the top of the app listing the user's own recent signal changes; click opens a
 // popup with a descriptive entry per signal. Hidden when there is nothing to show.
@@ -59,7 +60,7 @@ function clearAll() {
     data-testid="recent-actions-callout"
     @click="open = true"
   >
-    <span aria-hidden="true">✨</span>
+    <span class="text-ctp-yellow"><PulseDot /></span>
     <span class="shrink-0 font-medium text-ctp-text">
       {{ recentActions.count }} recent {{ recentActions.count === 1 ? 'change' : 'changes' }}
     </span>
@@ -82,7 +83,7 @@ function clearAll() {
         class="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-ctp-surface1 bg-ctp-mantle shadow-2xl"
       >
         <div class="flex items-center justify-between border-b border-ctp-surface0 px-4 py-3">
-          <h2 id="recent-actions-title" class="text-sm font-semibold text-ctp-text">✨ Your recent changes</h2>
+          <h2 id="recent-actions-title" class="text-sm font-semibold text-ctp-text">Your recent changes</h2>
           <div class="flex items-center gap-2">
             <button
               class="rounded-md px-3 py-1.5 text-xs text-ctp-subtext0 hover:bg-ctp-surface0 hover:text-ctp-red"
