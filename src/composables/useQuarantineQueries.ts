@@ -5,7 +5,9 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { upsertThreadCache } from '@/lib/threadCache'
-import type { QuarantinedSignal } from '@/types/server'
+import { useRecentActionsStore, type RecentActionInput } from '@/stores/recentActions'
+import { quarantineAllowed, quarantineDismissed, quarantineRejected } from '@/lib/recentActionText'
+import type { QuarantinedSignal, Signal } from '@/types/server'
 
 export interface QuarantineFilters {
   sender: string
@@ -60,9 +62,24 @@ export function useQuarantineQuery(filters: () => QuarantineFilters) {
 
 type QuarantineResponseResult = { thread?: { threadId: string }; signal?: unknown } & Record<string, unknown>
 
-function useQuarantineMutation(action: (accountId: string, signalId: string) => Promise<QuarantineResponseResult>) {
+function findSignal(entries: Array<[unknown, unknown]>, signalId: string): Signal | undefined {
+  for (const [, data] of entries) {
+    const pages = (data as { pages?: Array<{ signals: Signal[] }> } | undefined)?.pages ?? []
+    for (const page of pages) {
+      const found = page.signals.find((s) => s?.signalId === signalId)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+
+function useQuarantineMutation(
+  action: (accountId: string, signalId: string) => Promise<QuarantineResponseResult>,
+  describe: (signal: Signal, result: QuarantineResponseResult) => RecentActionInput,
+) {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (signalId: string) => {
@@ -72,6 +89,7 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
       const accountId = accountStore.accountId!
       await queryClient.cancelQueries({ queryKey: queryKeys.quarantine.all(accountId) })
       const previous = queryClient.getQueriesData({ queryKey: queryKeys.quarantine.all(accountId) })
+      const signal = findSignal(previous, signalId)
       queryClient.setQueriesData(
         { queryKey: queryKeys.quarantine.all(accountId) },
         (old: unknown) => {
@@ -86,7 +104,7 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
           }
         },
       )
-      return { previous }
+      return { previous, signal }
     },
     onError: (_err, _signalId, context) => {
       if (context?.previous) {
@@ -100,7 +118,8 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
     // fetch just that one thread and seed it into the relevant caches — no blanket refetch.
     // Best-effort only: callers (e.g. navigating to the thread on allow) key off the mutation
     // response itself, so a failure here must never reject the mutation.
-    onSuccess: (result) => {
+    onSuccess: (result, _signalId, context) => {
+      if (context?.signal) recentActions.record(describe(context.signal, result))
       const accountId = accountStore.accountId!
       const threadId = result.thread?.threadId
       if (!threadId) return
@@ -117,17 +136,20 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
 export function useAllowQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'active')),
+    (signal, result) => quarantineAllowed(signal, result.thread?.threadId),
   )
 }
 
 export function useRejectQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'block_reject')),
+    (signal) => quarantineRejected(signal),
   )
 }
 
 export function useDismissQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'dismiss')),
+    (signal) => quarantineDismissed(signal),
   )
 }

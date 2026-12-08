@@ -9,6 +9,7 @@ import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import SignalRenderer from '@/components/SignalRenderer.vue'
 import ActionBadge from '@/components/ActionBadge.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import SenderInfoPopup from '@/components/SenderInfoPopup.vue'
 import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import NoticeDialog from '@/components/ui/NoticeDialog.vue'
@@ -159,6 +160,7 @@ async function onDelete() {
       <div class="mb-6">
         <div class="flex items-center gap-2">
           <StatusBadge :status="signal.status" />
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
           <span v-if="updating" class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-ctp-blue/15 px-2 py-0.5 text-xs font-medium text-ctp-blue">
             <svg class="h-3 w-3 animate-spin" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" stroke-dasharray="28" stroke-dashoffset="8" stroke-linecap="round" />

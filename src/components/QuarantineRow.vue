@@ -6,6 +6,7 @@ import { isInboundEmailSignal } from '@/lib/signal-guards'
 import { NOW_KEY } from '@/composables/useRelativeTime'
 import { formatRelativeTime } from '@/composables/useFormattedTime'
 import StatusBadge from './StatusBadge.vue'
+import RecentlyUpdatedBadge from './RecentlyUpdatedBadge.vue'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
 
 const props = withDefaults(defineProps<{
@@ -77,6 +78,7 @@ const subject = computed(() => inboundData.value?.subject ?? '')
         <!-- Badges -->
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
           <StatusBadge :status="signal.status" />
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
           <span
             v-if="reasonLabel"
             class="shrink-0 rounded-full bg-ctp-peach/15 px-2 py-0.5 text-xs text-ctp-peach"

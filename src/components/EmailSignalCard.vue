@@ -9,6 +9,9 @@ import { useRulesQuery } from '@/composables/useRulesQueries'
 import { useSignalStoreMutator } from '@/composables/useSignalQueries'
 import { api } from '@/lib/api'
 import ActionBadge from '@/components/ActionBadge.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { reprocessed } from '@/lib/recentActionText'
 import CopyMenuItem from '@/components/CopyMenuItem.vue'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
 import JsonView from '@/components/ui/JsonView.vue'
@@ -20,6 +23,7 @@ const router = useRouter()
 const accountStore = useAccountStore()
 const { rules: rulesList } = useRulesQuery()
 const { removeSignal } = useSignalStoreMutator()
+const recentActions = useRecentActionsStore()
 const expanded = ref(props.defaultExpanded)
 const reprocessing = ref(false)
 const reprocessError = ref<string | null>(null)
@@ -287,6 +291,7 @@ async function reprocessSignal() {
 
   const newSignal = result.value
   const originThreadId = props.signal.threadId
+  recentActions.record(reprocessed(props.signal, newSignal))
 
   // Whenever reprocessing moves the signal off its original thread, drop the stale
   // copy from that thread's cache so the old thread no longer shows it. Threads left
@@ -394,6 +399,7 @@ const iframeStyle = {
             title="Higher-than-normal spam score"
             >⚠ Possible spam</span
           >
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
         </div>
         <div
           v-if="replyToLabel"

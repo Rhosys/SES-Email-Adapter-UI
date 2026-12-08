@@ -9,6 +9,9 @@ import { isEmailSignal } from '@/lib/signal-guards'
 import { NOW_KEY } from '@/composables/useRelativeTime'
 import { formatRelativeTime } from '@/composables/useFormattedTime'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import { useRecentActionsStore } from '@/stores/recentActions'
+import { draftDiscarded } from '@/lib/recentActionText'
 
 const props = defineProps<{
   signal: Signal
@@ -19,6 +22,7 @@ const emit = defineEmits<{ discard: [] }>()
 
 const accountStore = useAccountStore()
 const draftsStore = useDraftsStore()
+const recentActions = useRecentActionsStore()
 
 const now = inject(NOW_KEY)
 
@@ -35,7 +39,8 @@ const snippet = computed(() => emailData.value?.body?.replace(/<[^>]*>/g, ' ').r
 
 async function discard() {
   if (!accountStore.accountId || !props.signal.threadId) return
-  await api.deleteDraftSignal(accountStore.accountId, props.signal.threadId, props.signal.signalId)
+  const result = await api.deleteDraftSignal(accountStore.accountId, props.signal.threadId, props.signal.signalId)
+  if (result.isOk()) recentActions.record(draftDiscarded(props.signal))
   if (props.signal.threadId) draftsStore.removeDraft(props.signal.threadId, props.signal.signalId)
   emit('discard')
 }
@@ -55,7 +60,10 @@ async function discard() {
         <p class="truncate text-sm font-medium text-ctp-text">
           {{ subject }}
         </p>
-        <span class="shrink-0 text-xs text-ctp-subtext0">{{ timestamp }}</span>
+        <span class="flex shrink-0 items-center gap-2">
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+          <span class="text-xs text-ctp-subtext0">{{ timestamp }}</span>
+        </span>
       </div>
 
       <p v-if="toAddress" class="mt-1 text-xs text-ctp-subtext0">

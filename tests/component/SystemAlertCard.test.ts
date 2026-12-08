@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { mount, RouterLinkStub } from '@vue/test-utils'
+import { setActivePinia, createPinia } from 'pinia'
 import SystemAlertCard from '@/components/SystemAlertCard.vue'
 import type { InvalidRuleFunctionSignal, InvalidTemplateFunctionSignal } from '@/types/server'
 
@@ -13,6 +14,10 @@ function mountCard(signal: InvalidRuleFunctionSignal | InvalidTemplateFunctionSi
 }
 
 describe('SystemAlertCard deep links', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
   it('renders RouterLink to /rules/<name> for invalid_rule_function', () => {
     const signal: InvalidRuleFunctionSignal = {
       signalId: 'sig_1',
