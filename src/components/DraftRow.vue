@@ -11,7 +11,7 @@ import { formatRelativeTime } from '@/composables/useFormattedTime'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { draftDiscarded } from '@/lib/recentActionText'
+import { signalTitle } from '@/lib/signalTitle'
 
 const props = defineProps<{
   signal: Signal
@@ -40,7 +40,9 @@ const snippet = computed(() => emailData.value?.body?.replace(/<[^>]*>/g, ' ').r
 async function discard() {
   if (!accountStore.accountId || !props.signal.threadId) return
   const result = await api.deleteDraftSignal(accountStore.accountId, props.signal.threadId, props.signal.signalId)
-  if (result.isOk()) recentActions.record(draftDiscarded(props.signal))
+  if (result.isOk()) {
+    recentActions.record({ signalId: props.signal.signalId, action: 'draft_discarded', deletedTitle: signalTitle(props.signal) })
+  }
   if (props.signal.threadId) draftsStore.removeDraft(props.signal.threadId, props.signal.signalId)
   emit('discard')
 }

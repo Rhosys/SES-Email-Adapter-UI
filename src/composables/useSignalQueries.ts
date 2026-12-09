@@ -5,7 +5,7 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { draftCreated, draftDiscarded, emailSent, rsvpSent } from '@/lib/recentActionText'
+import { signalTitle } from '@/lib/signalTitle'
 import type { Signal, CreateDraftSignalBody } from '@/types/server'
 
 type InfiniteSignalData = {
@@ -58,7 +58,7 @@ export function useCreateDraft() {
     // it replies to (the list is newest-first, so "above" means earlier in the array)
     // instead of refetching the list.
     onSuccess: (draft, { threadId, body }) => {
-      recentActions.record(draftCreated(draft, body.to))
+      recentActions.record({ signalId: draft.signalId, action: 'draft_created' })
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),
@@ -120,8 +120,12 @@ export function useDeleteDraft() {
       }
     },
     // The optimistic removal above is the whole change — nothing to reconcile on success.
-    onSuccess: (_data, _vars, context) => {
-      if (context?.draft) recentActions.record(draftDiscarded(context.draft))
+    onSuccess: (_data, { signalId }, context) => {
+      recentActions.record({
+        signalId,
+        action: 'draft_discarded',
+        deletedTitle: context?.draft ? signalTitle(context.draft) : '(no subject)',
+      })
     },
   })
 }
@@ -136,7 +140,7 @@ export function useSendSignal() {
       unwrap(await api.sendSignal(accountStore.accountId!, threadId, signalId)),
     // Commit the server's response — the now-sent Signal — instead of refetching.
     onSuccess: (signal, { threadId }) => {
-      recentActions.record(emailSent(signal))
+      recentActions.record({ signalId: signal.signalId, action: 'sent' })
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),
@@ -198,7 +202,7 @@ export function useRsvpSignal() {
     },
     // Commit the server's response — the confirmed rsvpStatus — over the optimistic guess.
     onSuccess: (signal, { threadId, response }) => {
-      recentActions.record(rsvpSent(signal, response))
+      recentActions.record({ signalId: signal.signalId, action: 'rsvp', response })
       const accountId = accountStore.accountId!
       queryClient.setQueryData<InfiniteSignalData>(
         queryKeys.signals.byThread(accountId, threadId),

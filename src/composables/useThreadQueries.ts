@@ -6,7 +6,6 @@ import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { patchThreadCache, removeThreadFromLists, upsertThreadCache } from '@/lib/threadCache'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { threadArchived, threadUnarchived, threadUnsubscribed } from '@/lib/recentActionText'
 import type { Thread, ThreadStatus } from '@/types/server'
 
 type InfiniteThreadData = {
@@ -128,8 +127,8 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
     onSuccess: (thread) => {
       const accountId = accountStore.accountId!
       upsertThreadCache(queryClient, accountId, thread)
-      if (targetStatus === 'archived') recentActions.record(threadArchived(thread.threadId, thread))
-      else if (targetStatus === 'active') recentActions.record(threadUnarchived(thread.threadId, thread))
+      if (targetStatus === 'archived') recentActions.record({ threadId: thread.threadId, action: 'archived' })
+      else if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
     },
   })
 }
@@ -149,8 +148,8 @@ function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
     },
     onSuccess: (threads) => {
       for (const thread of threads) {
-        if (targetStatus === 'archived') recentActions.record(threadArchived(thread.threadId, thread, threads.length))
-        else if (targetStatus === 'active') recentActions.record(threadUnarchived(thread.threadId, thread))
+        if (targetStatus === 'archived') recentActions.record({ threadId: thread.threadId, action: 'archived', bulkCount: threads.length })
+        else if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
       }
     },
     onMutate: async (threadIds) => {
@@ -332,8 +331,7 @@ export function useUnsubscribeThread() {
       unwrap(await api.unsubscribeThread(accountStore.accountId!, threadId)),
     onSuccess: (data, threadId) => {
       const accountId = accountStore.accountId!
-      const thread = queryClient.getQueryData<Thread>(queryKeys.threads.detail(accountId, threadId))
-      recentActions.record(threadUnsubscribed(threadId, thread, data.url))
+      recentActions.record({ threadId, action: 'unsubscribed', viaWebsite: !!data.url })
       removeThreadFromLists(queryClient, accountId, threadId)
     },
   })

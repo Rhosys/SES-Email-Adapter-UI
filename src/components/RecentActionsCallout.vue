@@ -1,19 +1,45 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useRecentActionsStore, type RecentAction } from '@/stores/recentActions'
+import { useQueryClient } from '@tanstack/vue-query'
+import { useAccountStore } from '@/stores/account'
+import { recentActionKey, useRecentActionsStore } from '@/stores/recentActions'
+import { resolveRecentAction, type ResolvedRecentAction } from '@/lib/recentActionDisplay'
 import { formatRelativeTime } from '@/composables/useFormattedTime'
 import PulseDot from '@/components/ui/PulseDot.vue'
 
 // Slim bar at the top of the app listing the user's own recent signal changes; click opens a
-// popup with a descriptive entry per signal. Hidden when there is nothing to show.
+// popup with a descriptive entry per signal. Only the transition comes from the saved entry —
+// titles, descriptions and links are rebuilt from the current query cache whenever it changes.
+// Entries whose signal or thread is not in the cache are hidden. Hidden when nothing is left.
 const recentActions = useRecentActionsStore()
+const accountStore = useAccountStore()
+const queryClient = useQueryClient()
 const router = useRouter()
 
 const open = ref(false)
 const dialogRef = ref<HTMLDivElement | null>(null)
 
-const latest = computed(() => recentActions.entries[0])
+// The query cache is not reactive; bump a version on every cache change so the list re-derives.
+const cacheVersion = ref(0)
+let unsubscribe: (() => void) | undefined
+onMounted(() => {
+  unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === 'added' || event.type === 'removed' || event.type === 'updated') cacheVersion.value++
+  })
+})
+
+function resolve(entry: (typeof recentActions.entries)[number]): ResolvedRecentAction | null {
+  const accountId = accountStore.accountId
+  return accountId ? resolveRecentAction(queryClient, accountId, entry) : null
+}
+
+const items = computed<ResolvedRecentAction[]>(() => {
+  void cacheVersion.value
+  return recentActions.entries.map(resolve).filter((r): r is ResolvedRecentAction => r !== null)
+})
+
+const latest = computed(() => items.value[0])
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -33,16 +59,22 @@ watch(open, async (isOpen) => {
   }
 })
 
-onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
+// Close the popup if its last entry expires or is hidden while it is open.
+watch(latest, (value) => { if (!value) open.value = false })
 
-function goTo(entry: RecentAction) {
-  if (!entry.threadId) return
+onBeforeUnmount(() => {
+  unsubscribe?.()
+  document.removeEventListener('keydown', onKeydown)
+})
+
+// Resolve again at click time from the current cache — the row may have been rendered from
+// state that has since changed (e.g. the signal moved thread or left quarantine).
+function goTo(key: string) {
+  const entry = recentActions.entries.find((e) => recentActionKey(e) === key)
+  const to = entry ? resolve(entry)?.to : null
+  if (!to) return
   open.value = false
-  void router.push({
-    name: 'thread-detail',
-    params: { id: entry.threadId },
-    ...(entry.signalId ? { query: { signal: entry.signalId } } : {}),
-  })
+  void router.push(to)
 }
 
 function clearAll() {
@@ -62,7 +94,7 @@ function clearAll() {
   >
     <span class="text-ctp-yellow"><PulseDot /></span>
     <span class="shrink-0 font-medium text-ctp-text">
-      {{ recentActions.count }} recent {{ recentActions.count === 1 ? 'change' : 'changes' }}
+      {{ items.length }} recent {{ items.length === 1 ? 'change' : 'changes' }}
     </span>
     <span class="min-w-0 truncate">· {{ latest.verb }}: {{ latest.title }}</span>
     <span class="ml-auto shrink-0 text-ctp-subtext0">View</span>
@@ -100,13 +132,13 @@ function clearAll() {
           </div>
         </div>
         <ul class="divide-y divide-ctp-surface0 overflow-y-auto">
-          <li v-for="entry in recentActions.entries" :key="`${entry.signalId ?? ''}|${entry.threadId ?? ''}`">
+          <li v-for="entry in items" :key="entry.key">
             <component
-              :is="entry.threadId ? 'button' : 'div'"
-              :type="entry.threadId ? 'button' : undefined"
+              :is="entry.to ? 'button' : 'div'"
+              :type="entry.to ? 'button' : undefined"
               class="block w-full px-4 py-3 text-left"
-              :class="{ 'hover:bg-ctp-surface0': entry.threadId }"
-              @click="goTo(entry)"
+              :class="{ 'hover:bg-ctp-surface0': entry.to }"
+              @click="goTo(entry.key)"
             >
               <div class="flex items-center gap-2">
                 <span class="shrink-0 rounded-full bg-ctp-yellow/15 px-2 py-0.5 text-xs font-medium text-ctp-yellow">{{ entry.verb }}</span>

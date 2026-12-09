@@ -15,7 +15,6 @@ import { isEmailSignal, isInboundEmailSignal, isOutboundEmailSignal } from '@/li
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { draftDiscarded, draftEdited, emailSent } from '@/lib/recentActionText'
 
 const props = defineProps<{ signal: Signal }>()
 const emit = defineEmits<{ discard: []; sent: [] }>()
@@ -307,7 +306,7 @@ async function persistDraft() {
   const changed = (Object.keys(pending) as Array<keyof typeof pending>).filter((k) => pending[k] !== persisted[k])
   persisted = pending
   if (props.signal.threadId) updateSignal(props.signal.threadId, result.value)
-  recentActions.record(draftEdited(result.value, changed))
+  recentActions.record({ signalId: result.value.signalId, action: 'draft_edited', changedFields: changed })
 }
 
 async function sendAndArchive() {
@@ -331,7 +330,7 @@ async function sendAndArchive() {
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
         const archived = await api.patchThread(accountId, sigThreadId, { status: 'archived' })
-        recentActions.record(emailSent(result.value, { archived: archived.isOk() }))
+        recentActions.record({ signalId: result.value.signalId, action: 'sent', archived: archived.isOk() })
       }
       sendState.value = 'idle'
       toastId.value = null
@@ -367,7 +366,7 @@ async function sendAndWait() {
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
         const followed = await api.patchThread(accountId, sigThreadId, { followupAt })
-        recentActions.record(emailSent(result.value, followed.isOk() ? { followupAt } : undefined))
+        recentActions.record({ signalId: result.value.signalId, action: 'sent', ...(followed.isOk() ? { followupAt } : {}) })
       }
       sendState.value = 'idle'
       toastId.value = null
@@ -393,7 +392,9 @@ async function discard() {
   if (result.isOk() || result.error.status === 404) {
     if (props.signal.threadId) draftsStore.removeDraft(props.signal.threadId, props.signal.signalId)
   }
-  if (result.isOk()) recentActions.record(draftDiscarded(props.signal))
+  if (result.isOk()) {
+    recentActions.record({ signalId: props.signal.signalId, action: 'draft_discarded', deletedTitle: subject.value || '(no subject)' })
+  }
   emit('discard')
 }
 </script>

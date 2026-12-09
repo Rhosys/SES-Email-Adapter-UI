@@ -2,150 +2,214 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount } from '@vue/test-utils'
+import { QueryClient } from '@tanstack/vue-query'
 import { useAccountStore } from '@/stores/account'
-import { useRecentActionsStore, RECENT_WINDOW_MS } from '@/stores/recentActions'
-import { emailSent, threadArchived, rsvpSent, draftEdited } from '@/lib/recentActionText'
+import { useRecentActionsStore, RECENT_WINDOW_MS, type RecentAction, type RecentActionInput } from '@/stores/recentActions'
+import { resolveRecentAction, recentActionVerb } from '@/lib/recentActionDisplay'
+import { queryKeys } from '@/lib/queryKeys'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import RecentActionsCallout from '@/components/RecentActionsCallout.vue'
-import type { Account, Signal } from '@/types/server'
+import type { Account, Signal, Thread } from '@/types/server'
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+const push = vi.fn()
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
-const account: Account = {
-  accountId: 'acc_1',
+const testQueryClient = new QueryClient()
+vi.mock('@tanstack/vue-query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@tanstack/vue-query')>()
+  return { ...actual, useQueryClient: () => testQueryClient }
+})
+
+const ACC = 'acc_1'
+const STORAGE_KEY = `ses:v2:recentActions:${ACC}`
+const account = {
+  accountId: ACC,
   name: 'Test',
   filtering: { defaultUnknownSenderPolicy: 'quarantine_visible' },
   createdAt: '2025-01-01T00:00:00Z',
   updatedAt: '2025-01-01T00:00:00Z',
 } as Account
 
-function outbound(signalId = 'sig_1', threadId = 'thr_1'): Signal {
+function email(overrides: { signalId?: string; threadId?: string | null; status?: string; subject?: string; to?: string } = {}): Signal {
   return {
-    signalId,
-    threadId,
+    signalId: overrides.signalId ?? 'sig_1',
+    threadId: overrides.threadId === undefined ? 'thr_1' : overrides.threadId,
     type: 'email',
     source: 'user',
-    status: 'sent',
+    status: overrides.status ?? 'sent',
     createdAt: '2025-01-01T00:00:00Z',
     data: {
-      from: { address: 'me@x.com' },
-      to: [{ address: 'bob@y.com' }],
+      from: { address: 'alice@x.com' },
+      to: [{ address: overrides.to ?? 'bob@y.com' }],
       cc: [],
       bcc: [],
-      subject: 'Quarterly plan',
+      subject: overrides.subject ?? 'Quarterly plan',
       attachments: [],
       sendInitiatedAt: '2025-01-01T00:00:00Z',
     },
   } as unknown as Signal
 }
 
-function calendar(): Signal {
-  return {
-    signalId: 'sig_cal',
-    threadId: 'thr_cal',
-    type: 'calendar_event',
-    source: 'system',
-    status: 'active',
-    createdAt: '2025-01-01T00:00:00Z',
-    data: {
-      title: 'Standup',
-      startTime: '2025-06-02T09:00:00Z',
-      organizer: 'boss@x.com',
-      attendees: [],
-      linkedSignalId: 'sig_email',
-      rsvpable: true,
-    },
-  } as Signal
+function thread(threadId: string, subject: string, status = 'archived'): Thread {
+  return { threadId, subject, summary: '', status, sender: { address: 'news@z.com' } } as unknown as Thread
 }
 
-describe('recent actions store', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    setActivePinia(createPinia())
-    useAccountStore().account = account
-    vi.useFakeTimers()
+function seedThreadSignals(threadId: string, signals: Signal[]) {
+  testQueryClient.setQueryData(queryKeys.signals.byThread(ACC, threadId), {
+    pages: [{ signals, pagination: { cursor: null } }],
+    pageParams: [undefined],
   })
+}
+
+function entry(input: RecentActionInput, at = new Date().toISOString()): RecentAction {
+  return { ...input, at } as RecentAction
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  testQueryClient.clear()
+  push.mockReset()
+  setActivePinia(createPinia())
+  useAccountStore().account = account
+})
+
+describe('recent actions store', () => {
+  beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('keeps one entry per signal, newest first, and persists per account', () => {
+  it('saves only the transition, one entry per signal or thread, newest first', () => {
     const store = useRecentActionsStore()
-    store.record(draftEdited(outbound(), ['subject']))
-    store.record(threadArchived('thr_2', { subject: 'Other', summary: '' }))
-    store.record(emailSent(outbound()))
+    store.record({ signalId: 'sig_1', action: 'draft_edited', changedFields: ['subject'] })
+    store.record({ threadId: 'thr_2', action: 'archived' })
+    store.record({ signalId: 'sig_1', action: 'sent' })
 
-    expect(store.entries.map((e) => e.verb)).toEqual(['Sent', 'Archived'])
-    expect(store.entries[0]!.description).toBe('Sent the email to bob@y.com.')
-    expect(JSON.parse(localStorage.getItem('ses:v1:recentActions:acc_1')!)).toHaveLength(2)
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as Array<Record<string, unknown>>
+    expect(saved.map((e) => e.action)).toEqual(['sent', 'archived'])
+    expect(Object.keys(saved[0]!).sort()).toEqual(['action', 'at', 'signalId'])
   })
 
-  it('reloads persisted entries for the account', () => {
-    useRecentActionsStore().record(emailSent(outbound()))
-    setActivePinia(createPinia())
-    useAccountStore().account = account
-    expect(useRecentActionsStore().entries[0]!.title).toBe('Quarterly plan')
-  })
+  it('drops entries older than 5 minutes when writing and when reading', () => {
+    const old = new Date(Date.now() - RECENT_WINDOW_MS - 1000).toISOString()
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([
+      entry({ signalId: 'sig_old', action: 'sent' }, old),
+      entry({ signalId: 'sig_new', action: 'sent' }),
+    ]))
 
-  it('matches a signal directly, or through a thread-level action on its thread, for 5 minutes', () => {
     const store = useRecentActionsStore()
-    store.record(emailSent(outbound('sig_a', 'thr_a')))
-    store.record(threadArchived('thr_b'))
-
-    expect(store.recentFor('sig_a', 'thr_a')?.verb).toBe('Sent')
-    expect(store.recentFor('sig_other', 'thr_b')?.verb).toBe('Archived')
-    expect(store.recentFor('sig_other', 'thr_a')).toBeUndefined()
+    expect(store.entries.map((e) => 'signalId' in e && e.signalId)).toEqual(['sig_new'])
+    // Loading wrote the pruned list back.
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toHaveLength(1)
 
     vi.advanceTimersByTime(RECENT_WINDOW_MS + 20_000)
-    expect(store.recentFor('sig_a', 'thr_a')).toBeUndefined()
-    expect(store.entries).toHaveLength(2)
+    expect(store.entries).toHaveLength(0)
+
+    store.record({ signalId: 'sig_next', action: 'sent' })
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as Array<{ signalId: string }>
+    expect(saved.map((e) => e.signalId)).toEqual(['sig_next'])
   })
 
-  it('caps the list at 20 entries', () => {
+  it('matches a signal directly, or through a thread-level action on its thread', () => {
     const store = useRecentActionsStore()
-    for (let i = 0; i < 25; i++) store.record(emailSent(outbound(`sig_${i}`)))
-    expect(store.entries).toHaveLength(20)
-    expect(store.entries[0]!.signalId).toBe('sig_24')
+    store.record({ signalId: 'sig_a', action: 'sent' })
+    store.record({ threadId: 'thr_b', action: 'archived' })
+
+    expect(store.recentFor('sig_a', 'thr_a')?.action).toBe('sent')
+    expect(store.recentFor('sig_other', 'thr_b')?.action).toBe('archived')
+    expect(store.recentFor('sig_other', 'thr_a')).toBeUndefined()
+  })
+})
+
+describe('resolveRecentAction — derives everything but the transition from the cache', () => {
+  it('uses the current title and recipients, not what they were when the action happened', () => {
+    seedThreadSignals('thr_1', [email({ subject: 'Renamed subject', to: 'carol@y.com' })])
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_1', action: 'sent', archived: true }))
+    expect(row?.title).toBe('Renamed subject')
+    expect(row?.description).toBe('Sent the email to carol@y.com and archived the thread.')
+    expect(row?.to).toEqual({ name: 'thread-detail', params: { id: 'thr_1' }, query: { signal: 'sig_1' } })
   })
 
-  it('describes RSVPs with a one-word verb and a full sentence', () => {
-    const e = rsvpSent(calendar(), 'declined')
-    expect(e.verb).toBe('Declined')
-    expect(e.title).toBe('Standup')
-    expect(e.description).toMatch(/^Declined the invitation for .+ and notified boss@x\.com\.$/)
+  it('is hidden when the signal is not in the cache', () => {
+    expect(resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_missing', action: 'sent' }))).toBeNull()
+  })
+
+  it('links a thread-less signal to where its current status puts it', () => {
+    testQueryClient.setQueryData([...queryKeys.spam.list(ACC, {}), 'hidden'], {
+      pages: [{ signals: [email({ signalId: 'sig_q', threadId: null, status: 'block_hidden' })], pagination: { cursor: null } }],
+      pageParams: [undefined],
+    })
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_q', action: 'dismissed' }))
+    expect(row?.to).toEqual({ name: 'spam-detail', params: { id: 'sig_q' } })
+  })
+
+  it('prefers the most recently updated copy when a signal is cached in two places', () => {
+    vi.useFakeTimers()
+    // A stale thread copy (signals caches are checked first) and a newer quarantine copy, as
+    // after a reprocess sends the signal back to quarantine.
+    seedThreadSignals('thr_9', [email({ signalId: 'sig_r', threadId: 'thr_9', status: 'active', subject: 'Stale' })])
+    vi.advanceTimersByTime(1000)
+    testQueryClient.setQueryData([...queryKeys.quarantine.list(ACC, {}), 'visible'], {
+      pages: [{ signals: [email({ signalId: 'sig_r', threadId: null, status: 'quarantine_visible', subject: 'Fresh' })], pagination: { cursor: null } }],
+      pageParams: [undefined],
+    })
+    vi.useRealTimers()
+
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_r', action: 'reprocessed' }))
+    expect(row?.title).toBe('Fresh')
+    expect(row?.to).toEqual({ name: 'quarantine-detail', params: { id: 'sig_r' } })
+  })
+
+  it('renders deletions from the saved title, with no link', () => {
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_d', action: 'draft_discarded', deletedTitle: 'Re: Plan' }))
+    expect(row).toMatchObject({ title: 'Re: Plan', verb: 'Discarded', to: null })
+  })
+
+  it('reads thread-level entries from the current thread', () => {
+    testQueryClient.setQueryData(queryKeys.threads.detail(ACC, 'thr_u'), thread('thr_u', 'Weekly digest'))
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ threadId: 'thr_u', action: 'unsubscribed', viaWebsite: true }))
+    expect(row?.title).toBe('Weekly digest')
+    expect(row?.description).toBe('Unsubscribed from news@z.com via the sender’s unsubscribe page and archived the thread.')
+  })
+
+  it('names the RSVP answer in the verb', () => {
+    expect(recentActionVerb(entry({ signalId: 's', action: 'rsvp', response: 'tentative' }))).toBe('Tentatively accepted')
   })
 })
 
 describe('RecentlyUpdatedBadge & RecentActionsCallout', () => {
-  beforeEach(() => {
-    localStorage.clear()
-    setActivePinia(createPinia())
-    useAccountStore().account = account
-  })
-
   it('shows "Just <verb>" only on a recently changed signal', async () => {
     const changed = mount(RecentlyUpdatedBadge, { props: { signalId: 'sig_1', threadId: 'thr_1' } })
     const other = mount(RecentlyUpdatedBadge, { props: { signalId: 'sig_2', threadId: 'thr_9' } })
     expect(changed.find('[data-testid="recently-updated-badge"]').exists()).toBe(false)
 
-    useRecentActionsStore().record(emailSent(outbound()))
+    useRecentActionsStore().record({ signalId: 'sig_1', action: 'sent' })
     await nextTick()
 
     expect(changed.text()).toBe('Just sent')
     expect(other.find('[data-testid="recently-updated-badge"]').exists()).toBe(false)
   })
 
-  it('callout is hidden when empty and opens a descriptive list', async () => {
+  it('lists entries from the current cache, follows cache changes, and links to the current location', async () => {
     const wrapper = mount(RecentActionsCallout, { attachTo: document.body })
+    useRecentActionsStore().record({ signalId: 'sig_1', action: 'sent' })
+    await nextTick()
+    // Signal not cached yet: hidden.
     expect(wrapper.find('[data-testid="recent-actions-callout"]').exists()).toBe(false)
 
-    useRecentActionsStore().record(emailSent(outbound(), { archived: true }))
+    seedThreadSignals('thr_1', [email()])
     await nextTick()
     const callout = wrapper.find('[data-testid="recent-actions-callout"]')
     expect(callout.text()).toContain('1 recent change')
+    expect(callout.text()).toContain('Quarterly plan')
 
     await callout.trigger('click')
-    const dialog = document.body.querySelector('[role="dialog"]')
-    expect(dialog?.textContent).toContain('Quarterly plan')
-    expect(dialog?.textContent).toContain('Sent the email to bob@y.com and archived the thread.')
+    // The signal moves to another thread while the popup is open.
+    seedThreadSignals('thr_1', [])
+    seedThreadSignals('thr_2', [email({ threadId: 'thr_2', subject: 'Moved' })])
+    await nextTick()
+    const row = document.body.querySelector<HTMLButtonElement>('[role="dialog"] li button')!
+    expect(row.textContent).toContain('Moved')
+    row.click()
+    expect(push).toHaveBeenCalledWith({ name: 'thread-detail', params: { id: 'thr_2' }, query: { signal: 'sig_1' } })
     wrapper.unmount()
   })
 })

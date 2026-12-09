@@ -5,7 +5,6 @@ import { safeStringify } from '@/lib/logger'
 import { useAccountStore } from '@/stores/account'
 import { useLogStore } from '@/stores/logs'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { reprocessed, sendCancelled } from '@/lib/recentActionText'
 import { getUndoExpiresAt } from '@/composables/usePendingSend'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import JsonView from '@/components/ui/JsonView.vue'
@@ -130,7 +129,7 @@ async function cancelPendingSend() {
   const threadId = signal.value.threadId ?? 'QUARANTINED'
   const result = await api.patchSignal(accountId, threadId, signal.value.signalId, { status: 'draft' })
   if (result.isOk()) {
-    recentActions.record(sendCancelled(result.value))
+    recentActions.record({ signalId: result.value.signalId, action: 'send_cancelled' })
     signal.value = result.value
   }
 }
@@ -148,7 +147,7 @@ async function reprocess() {
   reprocessing.value = true
   const result = await api.reprocessSignal(accountId, threadId, signal.value.signalId)
   if (result.isOk()) {
-    recentActions.record(reprocessed(previousSignal.value ?? result.value, result.value))
+    recentActions.record({ signalId: result.value.signalId, action: 'reprocessed' })
     signal.value = result.value
     if (result.value.threadId) {
       const threadResult = await api.getThread(accountId, result.value.threadId)

@@ -8,7 +8,6 @@ import type { Signal } from '@/types/server'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { sendCancelled } from '@/lib/recentActionText'
 
 const props = defineProps<{ signal: Signal }>()
 const emit = defineEmits<{ cancelled: [] }>()
@@ -26,7 +25,7 @@ const toLabel = emailData?.to?.map((e) => e.address).join(', ') ?? ''
 async function cancelSend() {
   if (!accountStore.accountId || !props.signal.threadId) return
   const result = await api.patchSignal(accountStore.accountId, props.signal.threadId, props.signal.signalId, { status: 'draft' })
-  if (result.isOk()) recentActions.record(sendCancelled(result.value))
+  if (result.isOk()) recentActions.record({ signalId: result.value.signalId, action: 'send_cancelled' })
   if (result.isOk() && props.signal.threadId) {
     updateSignal(props.signal.threadId, result.value)
   }
