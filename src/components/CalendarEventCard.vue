@@ -6,7 +6,6 @@ import { api } from '@/lib/api'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { rsvpSent } from '@/lib/recentActionText'
 
 type RsvpResponse = 'accepted' | 'declined' | 'tentative'
 
@@ -57,7 +56,7 @@ function rsvpAction(response: RsvpResponse) {
     error.value = null
     const result = await api.rsvpSignal(accountStore.accountId, props.signal.threadId!, props.signal.signalId, response)
     if (result.isOk()) {
-      recentActions.record(rsvpSent(props.signal, response))
+      recentActions.record({ signalId: props.signal.signalId, action: 'rsvp', response })
       rsvpStatus.value = response
       showChangeRsvpMenu.value = false
     } else {

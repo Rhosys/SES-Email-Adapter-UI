@@ -11,7 +11,6 @@ import { api } from '@/lib/api'
 import ActionBadge from '@/components/ActionBadge.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { reprocessed } from '@/lib/recentActionText'
 import CopyMenuItem from '@/components/CopyMenuItem.vue'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
 import JsonView from '@/components/ui/JsonView.vue'
@@ -291,7 +290,7 @@ async function reprocessSignal() {
 
   const newSignal = result.value
   const originThreadId = props.signal.threadId
-  recentActions.record(reprocessed(props.signal, newSignal))
+  recentActions.record({ signalId: newSignal.signalId, action: 'reprocessed' })
 
   // Whenever reprocessing moves the signal off its original thread, drop the stale
   // copy from that thread's cache so the old thread no longer shows it. Threads left

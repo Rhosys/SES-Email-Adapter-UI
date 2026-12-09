@@ -5,7 +5,7 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import { blockedDeleted } from '@/lib/recentActionText'
+import { signalTitle } from '@/lib/signalTitle'
 import type { BlockedSignal } from '@/types/server'
 
 export interface SpamFilters {
@@ -98,8 +98,12 @@ export function useDeleteSpamSignal() {
         }
       }
     },
-    onSuccess: (_data, _signalId, context) => {
-      if (context?.signal) recentActions.record(blockedDeleted(context.signal))
+    onSuccess: (_data, signalId, context) => {
+      recentActions.record({
+        signalId,
+        action: 'deleted',
+        deletedTitle: context?.signal ? signalTitle(context.signal) : '(no subject)',
+      })
     },
   })
 }
