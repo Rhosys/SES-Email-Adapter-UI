@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, onMounted } from 'vue'
+import { workflowLabel } from '@/lib/workflow-label'
 import { useRouter, useRoute } from 'vue-router'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { useViewsQuery } from '@/composables/useViewsQueries'
@@ -326,7 +327,7 @@ onMounted(async () => {
                       @mousedown.prevent="selectThread(thread)"
                     >
                       <span class="flex-1 truncate text-sm text-ctp-text">{{ thread.summary }}</span>
-                      <span class="shrink-0 text-xs text-ctp-subtext0">{{ thread.workflow }}</span>
+                      <span class="shrink-0 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
                     </button>
                   </template>
 

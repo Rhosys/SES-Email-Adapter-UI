@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import { workflowLabel } from '@/lib/workflow-label'
 import { useRoute, useRouter } from 'vue-router'
 import { useLabelsQuery, useCreateLabel, useUpdateLabel, useDeleteLabel } from '@/composables/useLabelsQueries'
 import { useViewsQuery, useCreateView, useUpdateView, useDeleteView } from '@/composables/useViewsQueries'
@@ -407,7 +408,7 @@ function selectTab(tab: 'labels' | 'views') {
                   class="w-full rounded border border-ctp-surface1 bg-ctp-base px-3 py-1.5 text-sm text-ctp-text focus:border-ctp-mauve focus:outline-none"
                 >
                   <option value="">Any workflow</option>
-                  <option v-for="wf in FILTERABLE_WORKFLOWS" :key="wf" :value="wf">{{ wf }}</option>
+                  <option v-for="wf in FILTERABLE_WORKFLOWS" :key="wf" :value="wf">{{ workflowLabel(wf) }}</option>
                 </select>
                 <p class="mt-1 text-xs text-ctp-subtext0">
                   Limit this view to threads from a specific automation workflow. Leave blank to show
@@ -466,7 +467,7 @@ function selectTab(tab: 'labels' | 'views') {
             <div class="flex-1">
               <p class="text-sm font-medium">{{ view.name }}</p>
               <p class="text-xs text-ctp-subtext0">
-                <span v-if="view.workflow">workflow: {{ view.workflow }}</span>
+                <span v-if="view.workflow">workflow: {{ workflowLabel(view.workflow) }}</span>
                 <span v-if="!view.workflow">No filters</span>
               </p>
             </div>
