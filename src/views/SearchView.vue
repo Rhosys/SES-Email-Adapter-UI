@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inject, watch, onMounted, ref } from 'vue'
+import { workflowLabel } from '@/lib/workflow-label'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useSearch } from '@/composables/useSearch'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
@@ -112,7 +113,7 @@ onMounted(() => {
             <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ctp-subtext0">
               <span v-if="thread.sender.address">From: {{ thread.sender.address }}</span>
               <span v-if="thread.recipientAddress">To: {{ thread.recipientAddress }}</span>
-              <span>{{ thread.workflow }}</span>
+              <span>{{ workflowLabel(thread.workflow) }}</span>
             </div>
             <div v-if="visibleLabels(thread.labels).length" class="mt-1 flex flex-wrap gap-1">
               <span

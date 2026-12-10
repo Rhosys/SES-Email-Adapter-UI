@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, watchEffect } from 'vue'
+import { workflowLabel } from '@/lib/workflow-label'
 import { useRoute, useRouter } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
 import { useRulesQuery, useCreateRule, useUpdateRule } from '@/composables/useRulesQueries'
@@ -710,7 +711,7 @@ watch(signalAction, (val) => {
                 "
               >
                 <option value="">Pick workflow…</option>
-                <option v-for="w in FILTERABLE_WORKFLOWS" :key="w" :value="w">{{ w }}</option>
+                <option v-for="w in FILTERABLE_WORKFLOWS" :key="w" :value="w">{{ workflowLabel(w) }}</option>
               </select>
             </template>
 

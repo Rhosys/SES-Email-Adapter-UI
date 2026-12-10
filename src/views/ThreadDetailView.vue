@@ -29,7 +29,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CopyMenuItem from '@/components/CopyMenuItem.vue'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
 import SnoozeMenu from '@/components/SnoozeMenu.vue'
-import SenderInfoPopup from '@/components/SenderInfoPopup.vue'
+import MessageAddressHeader from '@/components/MessageAddressHeader.vue'
+import { workflowLabel } from '@/lib/workflow-label'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,8 +40,6 @@ const { showUndo, notify } = useToast()
 const { hideWithDefer } = useDeferredHide()
 const { dialogOpen, dialogOptions, confirm: confirmAction, onConfirm, onCancel } = useConfirmDialog()
 
-const showSenderPopup = ref(false)
-const senderPopupRef = ref<HTMLElement | null>(null)
 const updating = ref(false)
 
 const archiveMutation = useArchiveThread()
@@ -55,12 +54,6 @@ const threadId = computed(() => route.params.id as string)
 // Signals from TanStack Query
 const { query: signalQuery, signals: signalItems, hasMore, latestSignal } = useSignalListQuery(() => threadId.value)
 const createDraftMutation = useCreateDraftMutation()
-
-function handleSenderPopupClickOutside(e: MouseEvent) {
-  if (senderPopupRef.value && !senderPopupRef.value.contains(e.target as Node)) {
-    showSenderPopup.value = false
-  }
-}
 
 // Thread detail from TanStack Query
 const { thread: threadFromQuery, isLoading: threadIsLoading, error: threadError } = useThreadDetailQuery(() => threadId.value)
@@ -198,13 +191,11 @@ watch(() => signalQuery.error.value, (err, prevErr) => {
 })
 
 onMounted(() => {
-  document.addEventListener('click', handleSenderPopupClickOutside)
   nextTick().then(() => observeSignals())
 })
 
 onUnmounted(() => {
   observer?.disconnect()
-  document.removeEventListener('click', handleSenderPopupClickOutside)
 })
 
 function onDraftDiscard() {
@@ -578,27 +569,11 @@ async function removeLabel(label: string) {
           <h1 class="text-lg font-semibold text-ctp-text">{{ thread.summary }}</h1>
         </div>
         <!-- Line 2: From / Alias -->
-        <div class="mt-1 flex flex-wrap items-center gap-3 text-sm text-ctp-subtext1">
-          <span v-if="thread.sender.address" ref="senderPopupRef" class="relative">
-            <span class="text-ctp-overlay1">From:</span>
-            <span v-if="thread.sender.name" class="font-medium text-ctp-text">{{ thread.sender.name }}</span>
-            <button
-              type="button"
-              class="ml-1 cursor-pointer hover:text-ctp-mauve hover:underline"
-              @click="showSenderPopup = !showSenderPopup"
-            >{{ thread.sender.name ? `<${thread.sender.address}>` : thread.sender.address }}</button>
-            <div v-if="showSenderPopup && accountStore.accountId" class="absolute left-0 top-full z-20 mt-1">
-              <SenderInfoPopup
-                :sender-address="thread.sender.address"
-                :alias-address="thread.recipientAddress!"
-                :account-id="accountStore.accountId"
-              />
-            </div>
-          </span>
-        </div>
-        <div v-if="thread.recipientAddress" class="mt-1 text-sm text-ctp-subtext1">
-          <span class="text-ctp-overlay1">Alias:</span> <span class="text-ctp-sapphire">{{ thread.recipientAddress }}</span>
-        </div>
+        <MessageAddressHeader
+          :sender-address="thread.sender.address"
+          :sender-name="thread.sender.name"
+          :alias-address="thread.recipientAddress"
+        />
         <!-- Line 4: Secondary badges (workflow, signal count, labels) -->
         <div class="mt-2 flex flex-wrap items-center gap-1.5">
           <span
@@ -607,7 +582,7 @@ async function removeLabel(label: string) {
           >
             📌 Saved
           </span>
-          <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs capitalize text-ctp-subtext0">{{ thread.workflow }}</span>
+          <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
             v-if="dedupedSignals.length > 0"
             class="rounded-full px-2 py-0.5 text-xs font-medium"
