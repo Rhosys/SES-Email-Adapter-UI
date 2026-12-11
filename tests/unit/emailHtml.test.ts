@@ -42,4 +42,15 @@ describe('wrapEmailHtml — table overflow prevention', () => {
     // common in Foundation-for-Emails-style templates — on narrow viewports.
     expect(result).toMatch(/\*\s*\{[^}]*min-width:\s*0/)
   })
+
+  it('keeps sender-declared 100%-wide tables full width', () => {
+    const result = wrapEmailHtml('<table width="100%"><tr><td>x</td></tr></table>')
+    expect(result).toMatch(/table\[width="100%"\][^{]*\{[^}]*width:\s*100%\s*!important/)
+  })
+
+  it("does not override a table's own inline max-width", () => {
+    const result = wrapEmailHtml('<table style="width:100%;max-width:640px"><tr><td>x</td></tr></table>')
+    expect(result).toMatch(/\*:not\(table\)\s*\{[^}]*max-width:\s*100%\s*!important/)
+    expect(result).not.toMatch(/table\s*\{[^}]*max-width:\s*100%\s*!important/)
+  })
 })
