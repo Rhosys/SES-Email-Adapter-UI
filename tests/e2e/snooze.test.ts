@@ -45,6 +45,10 @@ async function stubApi(page: Page, { listingLags }: { listingLags: boolean }) {
   )
 }
 
+// Stubbed routes do not see requests a service worker makes in WebKit, and the app's worker
+// takes control after the first load, before the thread is opened.
+test.use({ serviceWorkers: 'block' })
+
 for (const listingLags of [false, true]) {
   test(`a snoozed thread is gone from the inbox when returning to it${listingLags ? ' (listing lags behind)' : ''}`, async ({ page }) => {
     await stubAccounts(page)
