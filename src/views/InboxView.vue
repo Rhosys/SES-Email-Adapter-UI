@@ -53,6 +53,8 @@ function statusFor(tab: TabKey): ThreadStatus | undefined {
 const threadLoader = useThreadLoader(() => statusFor(activeTab.value))
 const { hasMore } = threadLoader
 const allThreads = useThreads(() => statusFor(activeTab.value))
+// Every visible thread in the store, regardless of tab — decides skeleton vs. "checking" message.
+const anyThreads = useThreads(() => undefined)
 
 // Active-thread count for the badge (tab-independent), read from the same map.
 const { count: badgeActiveCount, hasMore: badgeHasMore } = useActiveThreadCount()
@@ -62,7 +64,9 @@ const bulkArchiveMutation = useBulkArchive()
 const bulkMoveToInboxMutation = useBulkMoveToInbox()
 const bulkLabelMutation = useBulkLabel()
 
-const loading = computed(() => threadLoader.isFetching.value && allThreads.value.length === 0)
+// Skeleton only when the store has no threads at all. If other tabs have threads but this one
+// is empty, fall through to InboxEmpty, which shows "Checking for new mail…" while refreshing.
+const loading = computed(() => threadLoader.isFetching.value && anyThreads.value.length === 0)
 // Same underlying state as `loading` — just held for a minimum 100ms once shown, so a
 // fetch that resolves from cache in a handful of ms doesn't register as a skeleton flash.
 const loadingDisplay = useHoldTrue(loading, 100)
