@@ -162,6 +162,12 @@ export interface Thread {
   subject?: string
 }
 
+/**
+ * A thread as returned by the thread list endpoint. Named separately from `Thread` (the
+ * single-thread GET) because the two responses are not guaranteed to carry the same fields.
+ */
+export type ThreadListItem = Thread
+
 // ─── Signal (Discriminated Union) ─────────────────────────────────────────────
 
 export interface SignalBase {

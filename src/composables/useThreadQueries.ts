@@ -1,86 +1,222 @@
-import { computed, ref } from 'vue'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import { focusManager, onlineManager, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { useAccountStore } from '@/stores/account'
-import { api } from '@/lib/api'
+import { api, type ApiError } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
-import { patchThreadCache, removeThreadFromLists, upsertThreadCache } from '@/lib/threadCache'
+import {
+  byLastSignalDesc,
+  getCachedThread,
+  isVisibleThread,
+  restoreThreads,
+  updateThreadCache,
+  type CachedThread,
+  type ThreadMap,
+  type ThreadPatch,
+} from '@/lib/threadCache'
 import { useRecentActionsStore } from '@/stores/recentActions'
-import type { Thread, ThreadStatus } from '@/types/server'
+import type { ThreadStatus } from '@/types/server'
 
-type InfiniteThreadData = {
-  pages: Array<{ threads: Thread[]; pagination: { cursor: string | null } }>
-  pageParams: Array<string | undefined>
-}
+// ─── Reading ─────────────────────────────────────────────────────────────────
 
-export function useThreadListQuery(status: () => ThreadStatus | undefined) {
+/**
+ * Every thread the client has seen, keyed by threadId. Reactive; never fetches by itself —
+ * loaders and mutations write into it with updateThreadCache. Callers filter it themselves.
+ */
+export function useThreadMap() {
+  const queryClient = useQueryClient()
   const accountStore = useAccountStore()
   const accountId = computed(() => accountStore.accountId)
 
-  // Sent as `refresh` on the query's very first fetch (covers a page load/reload) and again
-  // whenever requestRefresh() runs (the inbox's Refresh button) — the backend treats a present
-  // `refresh` value as a signal to wake the IMAP/JMAP IDLE listener for the account, on top of
-  // whatever TanStack Query itself decides to (re)fetch. Consumed after one fetch so routine
-  // refetches (pagination, window focus, mutation-triggered invalidation) don't keep re-sending it.
-  const pendingRefresh = ref<string | undefined>(new Date().toISOString())
-
-  const query = useInfiniteQuery({
-    queryKey: computed(() => queryKeys.threads.list(accountId.value!, status())),
-    queryFn: async ({ pageParam }) => {
-      const refresh = pendingRefresh.value
-      pendingRefresh.value = undefined
-      return unwrap(await api.listThreads(accountId.value!, {
-        status: status(),
-        cursor: pageParam,
-        limit: 50,
-        ...(refresh ? { refresh } : {}),
-      }))
-    },
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.pagination.cursor ?? undefined,
+  // Starts from whatever is cached (or empty) and is never stale, so the query never runs its own
+  // fetch — a fetch would resolve after, and overwrite, writes made while it was in flight.
+  const read = () => queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId.value!)) ?? {}
+  const query = useQuery({
+    queryKey: computed(() => queryKeys.threads(accountId.value!)),
+    queryFn: read,
+    initialData: read,
     enabled: computed(() => !!accountId.value),
-    // Automatic triggers (tab focus, app-switch focus, mount, reconnect) only refetch the thread
-    // list if the cached data is older than 5 minutes. TanStack tracks the last successful fetch
-    // (dataUpdatedAt) per query and gates these triggers against it, so page changes and focus
-    // events coalesce to at most one background fetch per 5-minute window. The manual Refresh
-    // button calls query.refetch() below, which force-fetches regardless and resets the window.
-    staleTime: 5 * 60 * 1000,
+    staleTime: Infinity,
   })
 
-  function requestRefresh() {
-    pendingRefresh.value = new Date().toISOString()
-    return query.refetch()
-  }
-
-  const threads = computed<Thread[]>(() =>
-    query.data.value?.pages.flatMap(p => p.threads).filter(t => {
-      // Filter out sentinel/ghost threads: null lastSignalAt means signals were
-      // reprocessed away; dates before Y2K are DB placeholders (epoch, etc.)
-      if (!t.lastSignalAt) return false
-      return new Date(t.lastSignalAt).getTime() > new Date('2000-01-01').getTime()
-    }) ?? [],
-  )
-
-  const activeCount = computed(() => threads.value.length)
-  const hasMore = computed(() => query.hasNextPage?.value ?? false)
-
-  return { query, threads, activeCount, hasMore, requestRefresh }
+  return computed<ThreadMap>(() => query.data.value ?? {})
 }
 
+/** Visible threads in the map, optionally limited to one status, newest first. */
+export function useThreads(status: () => ThreadStatus | undefined) {
+  const map = useThreadMap()
+  return computed<CachedThread[]>(() => {
+    const s = status()
+    return Object.values(map.value)
+      .filter((t) => isVisibleThread(t) && (!s || t.status === s))
+      .sort(byLastSignalDesc)
+  })
+}
+
+// ─── Loading lists ───────────────────────────────────────────────────────────
+
+// Per account+status: when page 1 was last fetched, and whether the server said more pages
+// exist. Module-level so it outlives the components that load lists — it gates the 5-minute
+// focus/reconnect refetch and backs the "50+" style badges. Cursors are not kept here; each
+// caller owns its own.
+const STALE_MS = 5 * 60 * 1000
+const listFetches = ref<Record<string, { fetchedAt: number; hasMore: boolean }>>({})
+
+// Whether this page load has already sent `refresh` (see useThreadLoader).
+let pageLoadRefreshSent = false
+
+function listKey(accountId: string, status: ThreadStatus | undefined) {
+  return `${accountId}:${status ?? 'all'}`
+}
+
+function recordListFetch(accountId: string, status: ThreadStatus | undefined, hasMore: boolean) {
+  listFetches.value = { ...listFetches.value, [listKey(accountId, status)]: { fetchedAt: Date.now(), hasMore } }
+}
+
+/**
+ * Loads pages of threads for one status (undefined = every status) into the thread map. The
+ * caller owns the cursor: it lives in this instance and is gone when the component unmounts.
+ * Page 1 is fetched on creation, on status/account change and on refresh(); focus and reconnect
+ * refetch page 1 only when it is older than 5 minutes.
+ */
+export function useThreadLoader(status: () => ThreadStatus | undefined) {
+  const queryClient = useQueryClient()
+  const accountStore = useAccountStore()
+
+  const cursor = ref<string | undefined>()
+  const hasMore = ref(false)
+  const isFetching = ref(false)
+  const isFetchingNextPage = ref(false)
+  const hasFetched = ref(false)
+  const error = ref<ApiError | null>(null)
+  // A page-1 fetch supersedes any earlier one still in flight (e.g. a fast tab switch).
+  let generation = 0
+
+  async function fetchFirstPage(refresh?: string) {
+    const accountId = accountStore.accountId
+    if (!accountId) return
+    const s = status()
+    const gen = ++generation
+    isFetching.value = true
+    const res = await api.listThreads(accountId, { status: s, limit: 50, ...(refresh ? { refresh } : {}) })
+    if (gen !== generation) return
+    isFetching.value = false
+    hasFetched.value = true
+    if (res.isErr()) {
+      error.value = res.error
+      return
+    }
+    error.value = null
+    updateThreadCache(queryClient, accountId, res.value.threads)
+    cursor.value = res.value.pagination.cursor ?? undefined
+    hasMore.value = !!cursor.value
+    recordListFetch(accountId, s, hasMore.value)
+  }
+
+  async function loadMore() {
+    const accountId = accountStore.accountId
+    if (!accountId || !cursor.value || isFetchingNextPage.value) return
+    const gen = generation
+    isFetchingNextPage.value = true
+    const res = await api.listThreads(accountId, { status: status(), cursor: cursor.value, limit: 50 })
+    isFetchingNextPage.value = false
+    if (gen !== generation) return
+    if (res.isErr()) {
+      error.value = res.error
+      return
+    }
+    updateThreadCache(queryClient, accountId, res.value.threads)
+    cursor.value = res.value.pagination.cursor ?? undefined
+    hasMore.value = !!cursor.value
+  }
+
+  // `refresh` tells the backend to wake the account's IMAP/JMAP IDLE listener. Sent on the Refresh
+  // button and once per page load, not on remounts, tab switches or background refetches.
+  const refresh = () => fetchFirstPage(new Date().toISOString())
+
+  function refetchIfStale() {
+    const accountId = accountStore.accountId
+    if (!accountId) return
+    const last = listFetches.value[listKey(accountId, status())]?.fetchedAt ?? 0
+    if (Date.now() - last > STALE_MS) void fetchFirstPage()
+  }
+
+  watch(
+    [() => accountStore.accountId, status],
+    () => {
+      if (!pageLoadRefreshSent && accountStore.accountId) {
+        pageLoadRefreshSent = true
+        void refresh()
+      } else {
+        void fetchFirstPage()
+      }
+    },
+    { immediate: true },
+  )
+
+  const stopFocus = focusManager.subscribe((focused) => { if (focused) refetchIfStale() })
+  const stopOnline = onlineManager.subscribe((online) => { if (online) refetchIfStale() })
+  onScopeDispose(() => {
+    stopFocus()
+    stopOnline()
+  })
+
+  return { hasMore, isFetching, isFetchingNextPage, hasFetched, error, refresh, loadMore }
+}
+
+/** Active-thread count for badges, and whether the server has more active threads than loaded. */
+export function useActiveThreadCount() {
+  const accountStore = useAccountStore()
+  const active = useThreads(() => 'active')
+  const count = computed(() => active.value.length)
+  const hasMore = computed(() => {
+    const accountId = accountStore.accountId
+    return !!accountId && !!listFetches.value[listKey(accountId, 'active')]?.hasMore
+  })
+  return { count, hasMore }
+}
+
+// ─── Single thread ───────────────────────────────────────────────────────────
+
 export function useThreadDetailQuery(threadId: () => string | undefined) {
+  const queryClient = useQueryClient()
   const accountStore = useAccountStore()
   const accountId = computed(() => accountStore.accountId)
+  const map = useThreadMap()
 
+  // The thread itself lives in the map; this query only tracks the detail fetch's state.
   const detailQuery = useQuery({
-    queryKey: computed(() => queryKeys.threads.detail(accountId.value!, threadId()!)),
-    queryFn: async () =>
-      unwrap(await api.getThread(accountId.value!, threadId()!)),
+    queryKey: computed(() => queryKeys.threadDetailFetch(accountId.value!, threadId()!)),
+    queryFn: async () => {
+      const thread = unwrap(await api.getThread(accountId.value!, threadId()!))
+      updateThreadCache(queryClient, accountId.value!, [thread])
+      return Date.now()
+    },
     enabled: computed(() => !!accountId.value && !!threadId()),
   })
 
-  const thread = computed(() => detailQuery.data.value)
+  const thread = computed(() => {
+    const id = threadId()
+    return id ? map.value[id] : undefined
+  })
 
   return { ...detailQuery, thread }
+}
+
+// ─── Mutations ───────────────────────────────────────────────────────────────
+
+// Every thread mutation follows the same shape: optimistically merge only the fields it changes,
+// roll back just those threads on error, and merge the server's response on success. Lists drop
+// or gain the thread by themselves, because callers filter the map by status.
+
+type MutationContext = { accountId: string; previous: ThreadMap | undefined; threadIds: string[] }
+
+function optimistic(queryClient: QueryClient, accountId: string, patches: ThreadPatch[]): MutationContext {
+  return { accountId, previous: updateThreadCache(queryClient, accountId, patches), threadIds: patches.map((p) => p.threadId) }
+}
+
+function rollback(queryClient: QueryClient, context: MutationContext | undefined) {
+  if (context) restoreThreads(queryClient, context.accountId, context.previous, context.threadIds)
 }
 
 // Shared helper for status mutations (archive, move-to-inbox, delete)
@@ -92,41 +228,10 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
   return useMutation({
     mutationFn: async (threadId: string) =>
       unwrap(await api.patchThread(accountStore.accountId!, threadId, { status: targetStatus })),
-    onMutate: async (threadId) => {
-      const accountId = accountStore.accountId!
-      await queryClient.cancelQueries({ queryKey: queryKeys.threads.all(accountId) })
-      const previous = queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })
-      // Optimistic removal from the source list
-      queryClient.setQueriesData(
-        { queryKey: queryKeys.threads.all(accountId) },
-        (old: unknown) => {
-          const data = old as { pages?: Array<{ threads: Thread[]; pagination: { cursor: string | null } }> } | undefined
-          if (!data?.pages) return old
-          return {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              threads: page.threads.filter((t) => t.threadId !== threadId),
-            })),
-          }
-        },
-      )
-      return { previous }
-    },
-    onError: (_err, _threadId, context) => {
-      if (context?.previous) {
-        for (const [key, data] of context.previous) {
-          queryClient.setQueryData(key, data)
-        }
-      }
-    },
-    // Commit the server's response into the detail cache and every list it now belongs
-    // in — so a status flip (e.g. undoing an archive) is reflected immediately, without
-    // waiting for a refetch, even when the previous optimistic removal already dropped
-    // the row from the list the user is looking at.
-    onSuccess: (thread) => {
-      const accountId = accountStore.accountId!
-      upsertThreadCache(queryClient, accountId, thread)
+    onMutate: (threadId) => optimistic(queryClient, accountStore.accountId!, [{ threadId, status: targetStatus }]),
+    onError: (_err, _threadId, context) => rollback(queryClient, context),
+    onSuccess: (thread, _threadId, context) => {
+      updateThreadCache(queryClient, context.accountId, [thread])
       if (targetStatus === 'archived') recentActions.record({ threadId: thread.threadId, action: 'archived' })
       else if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
     },
@@ -146,38 +251,14 @@ function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
         threadIds.map((id) => api.patchThread(accountId, id, { status: targetStatus }).then(unwrap)),
       )
     },
-    onSuccess: (threads) => {
+    onMutate: (threadIds) =>
+      optimistic(queryClient, accountStore.accountId!, threadIds.map((threadId) => ({ threadId, status: targetStatus }))),
+    onError: (_err, _threadIds, context) => rollback(queryClient, context),
+    onSuccess: (threads, _threadIds, context) => {
+      updateThreadCache(queryClient, context.accountId, threads)
       for (const thread of threads) {
         if (targetStatus === 'archived') recentActions.record({ threadId: thread.threadId, action: 'archived', bulkCount: threads.length })
         else if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
-      }
-    },
-    onMutate: async (threadIds) => {
-      const accountId = accountStore.accountId!
-      const idsSet = new Set(threadIds)
-      await queryClient.cancelQueries({ queryKey: queryKeys.threads.all(accountId) })
-      const previous = queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })
-      queryClient.setQueriesData(
-        { queryKey: queryKeys.threads.all(accountId) },
-        (old: unknown) => {
-          const data = old as { pages?: Array<{ threads: Thread[]; pagination: { cursor: string | null } }> } | undefined
-          if (!data?.pages) return old
-          return {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              threads: page.threads.filter((t) => !idsSet.has(t.threadId)),
-            })),
-          }
-        },
-      )
-      return { previous }
-    },
-    onError: (_err, _threadIds, context) => {
-      if (context?.previous) {
-        for (const [key, data] of context.previous) {
-          queryClient.setQueryData(key, data)
-        }
       }
     },
   })
@@ -207,51 +288,24 @@ export function useBulkLabel() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
 
+  function withLabel(accountId: string, threadId: string, label: string): string[] {
+    const current = getCachedThread(queryClient, accountId, threadId)?.labels ?? []
+    return current.includes(label) ? current : [...current, label]
+  }
+
   return useMutation({
-    mutationFn: async ({ threadIds, label, threads }: { threadIds: string[]; label: string; threads: Thread[] }) => {
+    mutationFn: async ({ threadIds, label }: { threadIds: string[]; label: string }) => {
       const accountId = accountStore.accountId!
-      await Promise.all(
-        threadIds.map((id) => {
-          const existing = threads.find((t) => t.threadId === id)
-          const currentLabels = existing?.labels ?? []
-          const newLabels = currentLabels.includes(label) ? currentLabels : [...currentLabels, label]
-          return api.patchThread(accountId, id, { labels: newLabels }).then(unwrap)
-        }),
+      return Promise.all(
+        threadIds.map((id) => api.patchThread(accountId, id, { labels: withLabel(accountId, id, label) }).then(unwrap)),
       )
     },
-    onMutate: async ({ threadIds, label }) => {
+    onMutate: ({ threadIds, label }) => {
       const accountId = accountStore.accountId!
-      await queryClient.cancelQueries({ queryKey: queryKeys.threads.all(accountId) })
-      const previous = queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })
-      // Optimistic update: add label to matching threads
-      queryClient.setQueriesData(
-        { queryKey: queryKeys.threads.all(accountId) },
-        (old: unknown) => {
-          const data = old as { pages?: Array<{ threads: Thread[]; pagination: { cursor: string | null } }> } | undefined
-          if (!data?.pages) return old
-          const idsSet = new Set(threadIds)
-          return {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              threads: page.threads.map((t) =>
-                idsSet.has(t.threadId) && !t.labels.includes(label)
-                  ? { ...t, labels: [...t.labels, label] }
-                  : t,
-              ),
-            })),
-          }
-        },
-      )
-      return { previous }
+      return optimistic(queryClient, accountId, threadIds.map((threadId) => ({ threadId, labels: withLabel(accountId, threadId, label) })))
     },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        for (const [key, data] of context.previous) {
-          queryClient.setQueryData(key, data)
-        }
-      }
-    },
+    onError: (_err, _vars, context) => rollback(queryClient, context),
+    onSuccess: (threads, _vars, context) => updateThreadCache(queryClient, context.accountId, threads),
   })
 }
 
@@ -262,26 +316,9 @@ export function useLabelThread() {
   return useMutation({
     mutationFn: async ({ threadId, labels }: { threadId: string; labels: string[] }) =>
       unwrap(await api.patchThread(accountStore.accountId!, threadId, { labels })),
-    onMutate: async ({ threadId, labels }) => {
-      const accountId = accountStore.accountId!
-      const detailKey = queryKeys.threads.detail(accountId, threadId)
-      await queryClient.cancelQueries({ queryKey: detailKey })
-      const previousDetail = queryClient.getQueryData<Thread>(detailKey)
-      if (previousDetail) {
-        queryClient.setQueryData<Thread>(detailKey, { ...previousDetail, labels })
-      }
-      return { previousDetail, detailKey }
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previousDetail) {
-        queryClient.setQueryData(context.detailKey, context.previousDetail)
-      }
-    },
-    // Commit the server's response (the authoritative Thread) instead of refetching it.
-    onSuccess: (thread) => {
-      const accountId = accountStore.accountId!
-      patchThreadCache(queryClient, accountId, thread.threadId, thread)
-    },
+    onMutate: ({ threadId, labels }) => optimistic(queryClient, accountStore.accountId!, [{ threadId, labels }]),
+    onError: (_err, _vars, context) => rollback(queryClient, context),
+    onSuccess: (thread, _vars, context) => updateThreadCache(queryClient, context.accountId, [thread]),
   })
 }
 
@@ -294,33 +331,15 @@ export function useSnoozeThread() {
     // Sending status explicitly keeps the client correct independent of backend defaulting.
     mutationFn: async ({ threadId, followupAt }: { threadId: string; followupAt: string }) =>
       unwrap(await api.patchThread(accountStore.accountId!, threadId, { status: 'archived', followupAt })),
-    onMutate: async ({ threadId, followupAt }) => {
-      const accountId = accountStore.accountId!
-      const detailKey = queryKeys.threads.detail(accountId, threadId)
-      await queryClient.cancelQueries({ queryKey: detailKey })
-      const previousDetail = queryClient.getQueryData<Thread>(detailKey)
-      if (previousDetail) {
-        queryClient.setQueryData<Thread>(detailKey, { ...previousDetail, status: 'archived', followupAt })
-      }
-      return { previousDetail, detailKey }
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previousDetail) {
-        queryClient.setQueryData(context.detailKey, context.previousDetail)
-      }
-    },
-    // Commit the server's response (the authoritative Thread) instead of refetching it.
-    onSuccess: (thread) => {
-      const accountId = accountStore.accountId!
-      patchThreadCache(queryClient, accountId, thread.threadId, thread)
-    },
+    onMutate: ({ threadId, followupAt }) =>
+      optimistic(queryClient, accountStore.accountId!, [{ threadId, status: 'archived', followupAt }]),
+    onError: (_err, _vars, context) => rollback(queryClient, context),
+    onSuccess: (thread, _vars, context) => updateThreadCache(queryClient, context.accountId, [thread]),
   })
 }
 
-// Unsubscribing also archives the thread server-side (confirmed in the calling UI's
-// copy), and the caller navigates away from the detail view on success — so there's no
-// detail cache left to update; just drop the thread from whatever list has it, same as
-// the other status mutations above.
+// Unsubscribing also archives the thread server-side (confirmed in the calling UI's copy). The
+// response carries no thread, so the archive is applied to the cache once it succeeds.
 export function useUnsubscribeThread() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
@@ -330,13 +349,13 @@ export function useUnsubscribeThread() {
     mutationFn: async (threadId: string) =>
       unwrap(await api.unsubscribeThread(accountStore.accountId!, threadId)),
     onSuccess: (data, threadId) => {
-      const accountId = accountStore.accountId!
       recentActions.record({ threadId, action: 'unsubscribed', viaWebsite: !!data.url })
-      removeThreadFromLists(queryClient, accountId, threadId)
+      updateThreadCache(queryClient, accountStore.accountId!, [{ threadId, status: 'archived' }])
     },
   })
 }
 
+/** Warms the map with the first few pages of active threads at app start. */
 export function usePrefetchActiveThreads() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
@@ -345,20 +364,14 @@ export function usePrefetchActiveThreads() {
     const accountId = accountStore.accountId
     if (!accountId) return
 
-    const pages: InfiniteThreadData['pages'] = []
     let cursor: string | undefined
-
     for (let i = 0; i < 3; i++) {
       const page = await unwrap(await api.listThreads(accountId, { status: 'active', limit: 50, cursor }))
-      pages.push(page)
+      updateThreadCache(queryClient, accountId, page.threads)
       cursor = page.pagination.cursor ?? undefined
       if (!cursor) break
     }
-
-    queryClient.setQueryData<InfiniteThreadData>(
-      queryKeys.threads.list(accountId, 'active'),
-      { pages, pageParams: [undefined, ...pages.slice(0, -1).map(p => p.pagination.cursor ?? undefined)] },
-    )
+    recordListFetch(accountId, 'active', !!cursor)
   }
 
   return { prefetch }

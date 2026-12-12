@@ -4,7 +4,7 @@ import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
-import { upsertThreadCache } from '@/lib/threadCache'
+import { updateThreadCache } from '@/lib/threadCache'
 import { useRecentActionsStore } from '@/stores/recentActions'
 import type { QuarantinedSignal } from '@/types/server'
 
@@ -113,7 +113,7 @@ function useQuarantineMutation(
       Promise.resolve()
         .then(() => api.getThread(accountId, threadId))
         .then((res) => {
-          if (res.isOk()) upsertThreadCache(queryClient, accountId, res.value)
+          if (res.isOk()) updateThreadCache(queryClient, accountId, [res.value])
         })
         .catch(() => { /* best-effort cache seed — the UI already has enough to proceed */ })
     },

@@ -1,10 +1,8 @@
 export const queryKeys = {
-  threads: {
-    all: (accountId: string) => ['threads', accountId] as const,
-    list: (accountId: string, status?: string) =>
-      status ? (['threads', accountId, { status }] as const) : (['threads', accountId] as const),
-    detail: (accountId: string, threadId: string) => ['threads', accountId, threadId] as const,
-  },
+  /** The one cache entry holding every thread the client has seen, keyed by threadId. */
+  threads: (accountId: string) => ['threads', accountId] as const,
+  /** Fetch state for a thread's detail request; the thread itself lives in `threads`. */
+  threadDetailFetch: (accountId: string, threadId: string) => ['threadDetailFetch', accountId, threadId] as const,
   signals: {
     all: (accountId: string) => ['signals', accountId] as const,
     byThread: (accountId: string, threadId: string) => ['signals', accountId, threadId] as const,

@@ -6,7 +6,7 @@ import { loginClient } from '@/lib/auth'
 import { notify } from '@/lib/notifications'
 import logger from '@/lib/logger'
 import { api } from '@/lib/api'
-import { upsertThreadCache } from '@/lib/threadCache'
+import { updateThreadCache } from '@/lib/threadCache'
 import { useToast } from '@/composables/useToast'
 import type { SignalStatus, ThreadUrgency } from '@/types/server'
 import type { RealtimeEvent, SignalCreatedEvent, WorkerMessage } from '@/types/realtime'
@@ -86,11 +86,11 @@ export function useRealtime() {
         // The event only carries IDs/summary fields, not the full Thread or its signals — those
         // still have to be fetched. Fetch directly and write the result into cache: a stale cache
         // the user isn't looking at is harmless; a wrong one is the thing worth avoiding, and a
-        // direct write fixes that unconditionally. upsertThreadCache seeds both the thread's detail
-        // entry and its row in every matching list page from the same fetch.
+        // direct write fixes that unconditionally. updateThreadCache merges it into the one thread map,
+        // which every list and the detail view read from.
         const threadResult = await api.getThread(accountId, threadId)
         if (threadResult.isOk()) {
-          upsertThreadCache(queryClient, accountId, threadResult.value)
+          updateThreadCache(queryClient, accountId, [threadResult.value])
         } else {
           logger.warn({ title: 'Realtime: thread fetch failed', threadId, error: threadResult.error })
         }
