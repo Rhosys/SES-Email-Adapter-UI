@@ -7,6 +7,7 @@ import { useAccountStore } from '@/stores/account'
 import { useRecentActionsStore, RECENT_WINDOW_MS, type RecentAction, type RecentActionInput } from '@/stores/recentActions'
 import { resolveRecentAction, recentActionVerb } from '@/lib/recentActionDisplay'
 import { queryKeys } from '@/lib/queryKeys'
+import { updateThreadCache } from '@/lib/threadCache'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import RecentActionsCallout from '@/components/RecentActionsCallout.vue'
 import type { Account, Signal, Thread } from '@/types/server'
@@ -164,7 +165,7 @@ describe('resolveRecentAction — derives everything but the transition from the
   })
 
   it('reads thread-level entries from the current thread', () => {
-    testQueryClient.setQueryData(queryKeys.threads.detail(ACC, 'thr_u'), thread('thr_u', 'Weekly digest'))
+    updateThreadCache(testQueryClient, ACC, [thread('thr_u', 'Weekly digest')])
     const row = resolveRecentAction(testQueryClient, ACC, entry({ threadId: 'thr_u', action: 'unsubscribed', viaWebsite: true }))
     expect(row?.title).toBe('Weekly digest')
     expect(row?.description).toBe('Unsubscribed from news@z.com via the sender’s unsubscribe page and archived the thread.')

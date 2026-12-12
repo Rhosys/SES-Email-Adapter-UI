@@ -37,7 +37,7 @@ function throttleSetByKey(fn: typeof set, wait: number): typeof set {
   }
 }
 
-const { persisterFn, restoreQueries } = experimental_createQueryPersister({
+const { persisterFn, persistQuery, restoreQueries } = experimental_createQueryPersister({
   storage: { getItem: get, setItem: throttleSetByKey(set, 1_000), removeItem: del, entries },
   maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
   prefix: `ses:${buildInfo.version.buildCommit}:`,
@@ -87,13 +87,22 @@ export const queryClient = new QueryClient({
   }),
 })
 
+// The per-query persister only saves a query after its queryFn runs. The thread map is filled by
+// direct writes (updateThreadCache), never by its own queryFn, so persist it on every write too.
+// throttleSetByKey above coalesces bursts of writes into one IndexedDB write per second.
+queryClient.getQueryCache().subscribe((event) => {
+  if (event.type !== 'updated' || event.action.type !== 'success' || !event.action.manual) return
+  if (event.query.queryKey[0] !== 'threads') return
+  void persistQuery(event.query)
+})
+
 try { broadcastQueryClient({ queryClient, broadcastChannel: 'ses-query-sync' }) } catch { /* BroadcastChannel unavailable — single-tab mode */ }
 
 // TanStack's default focusManager only binds `visibilitychange`, which fires on tab switch and
 // minimize — but NOT when the user alt-tabs to another OS application while the browser window
 // stays visible. Adding a window `focus` listener covers that case. No throttling here: how often
-// a focus event actually triggers a network fetch is governed by each query's staleTime (the
-// thread list uses a 5-minute staleTime), and TanStack tracks the last-fetch time per query.
+// a focus event actually triggers a network fetch is governed by each query's staleTime (thread
+// lists gate their own focus refetches to once per 5 minutes, see useThreadLoader).
 focusManager.setEventListener((handleFocus) => {
   const onFocus = () => handleFocus(true)
   const onVisibility = () => handleFocus(document.visibilityState === 'visible')

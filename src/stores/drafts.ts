@@ -4,18 +4,14 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
-import type { Signal, Thread } from '@/types/server'
+import { updateThreadCache, type CachedThread, type ThreadMap } from '@/lib/threadCache'
+import type { Signal } from '@/types/server'
 
 const TOP_THREAD_LIMIT = 30
 const PAGE_SIZE = 50
 
 function byCreatedDesc(a: Signal, b: Signal) {
   return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-}
-
-type InfiniteThreadData = {
-  pages: Array<{ threads: Thread[]; pagination: { cursor: string | null } }>
-  pageParams: Array<string | undefined>
 }
 
 type InfiniteSignalData = {
@@ -36,12 +32,11 @@ export const useDraftsStore = defineStore('drafts', () => {
   const _cacheVersion = ref(0)
 
   /** Read active threads from the TanStack Query cache directly. */
-  function getCachedActiveThreads(): Thread[] {
+  function getCachedActiveThreads(): CachedThread[] {
     const accountId = accountStore.accountId
     if (!accountId) return []
-    const data = queryClient.getQueryData<InfiniteThreadData>(queryKeys.threads.list(accountId, 'active'))
-    if (!data?.pages) return []
-    return data.pages.flatMap(p => p.threads).filter((t): t is Thread => t != null && t.status === 'active')
+    const map = queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId)) ?? {}
+    return Object.values(map).filter((t) => t.status === 'active')
   }
 
   function getAllCachedSignals(): Signal[] {
@@ -82,11 +77,8 @@ export const useDraftsStore = defineStore('drafts', () => {
       return
     }
 
-    // Populate the thread list cache so getCachedActiveThreads() can read it
-    queryClient.setQueryData(queryKeys.threads.list(id, 'active'), {
-      pages: [{ threads: result.value.threads, pagination: result.value.pagination }],
-      pageParams: [undefined],
-    })
+    // Merge into the thread map so getCachedActiveThreads() can read them
+    updateThreadCache(queryClient, id, result.value.threads)
 
     const topThreads = result.value.threads
       .sort((a, b) => new Date(b.lastSignalAt ?? 0).getTime() - new Date(a.lastSignalAt ?? 0).getTime())

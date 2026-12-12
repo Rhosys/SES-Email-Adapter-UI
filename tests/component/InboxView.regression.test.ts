@@ -3,7 +3,6 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { ok, err } from 'neverthrow'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { useQueryClient } from '@tanstack/vue-query'
 import InboxView from '@/views/InboxView.vue'
 import { useAccountStore } from '@/stores/account'
 import { useThreadsStore } from '@/stores/threads'
@@ -148,16 +147,11 @@ describe('InboxView — regression gate', () => {
     const wrapper = await mountView()
     expect(wrapper.findAll('[data-thread-id]')).toHaveLength(2)
 
-    // Re-mock listThreads to return only t2 (simulating post-archive state)
-    vi.mocked(api.patchThread).mockResolvedValue(ok(mockThread({ threadId: 't1', status: 'archived' })))
-    vi.mocked(api.listThreads).mockResolvedValue(ok({
-      threads: [mockThread({ threadId: 't2' })],
-      pagination: { cursor: null },
-    }))
-
-    // Refetch via the global test queryClient to get the updated mock data
-    const qc = useQueryClient()
-    await qc.refetchQueries({ queryKey: ['threads', 'acc_1'] })
+    // Never resolves: the row must leave the list from the optimistic status change alone
+    vi.mocked(api.patchThread).mockReturnValue(new Promise(() => {}))
+    // The row's archive button is a mobile swipe action; call its handler directly
+    const row = wrapper.findAllComponents({ name: 'ActiveThreadRow' })[0]
+    ;(row.vm as unknown as { archiveThread: () => void }).archiveThread()
     await flushPromises()
     expect(wrapper.findAll('[data-thread-id]')).toHaveLength(1)
   })
@@ -169,23 +163,15 @@ describe('InboxView — regression gate', () => {
     }))
     const wrapper = await mountView()
 
-    const store = useThreadsStore()
+    // Pass this test's pinia: components from earlier tests can still reset the active one
+    const store = useThreadsStore(pinia)
     store.selectAll(['t1', 't2'])
     await wrapper.vm.$nextTick()
 
-    // Re-mock to return empty list (simulating post-bulk-archive state)
     vi.mocked(api.patchThread)
       .mockResolvedValueOnce(ok(mockThread({ threadId: 't1', status: 'archived' })))
       .mockResolvedValueOnce(ok(mockThread({ threadId: 't2', status: 'archived' })))
-    vi.mocked(api.listThreads).mockResolvedValue(ok({
-      threads: [],
-      pagination: { cursor: null },
-    }))
-
-    // Refetch via the global test queryClient to get the updated mock data
-    const qc = useQueryClient()
-    await qc.refetchQueries({ queryKey: ['threads', 'acc_1'] })
-    store.clearSelection()
+    await wrapper.findComponent({ name: 'BulkActionBar' }).props('archiveAction')()
     await flushPromises()
 
     expect(wrapper.findAll('[data-thread-id]')).toHaveLength(0)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { marked } from 'marked'
 import { useAccountStore } from '@/stores/account'
 import { useSignalListQuery, useSignalStoreMutator } from '@/composables/useSignalQueries'
@@ -8,6 +9,7 @@ import { useDraftsStore } from '@/stores/drafts'
 import { useUserConfigStore } from '@/stores/userConfig'
 import { useSenderIdentitiesQuery } from '@/composables/useSenderIdentitiesQuery'
 import { api } from '@/lib/api'
+import { updateThreadCache } from '@/lib/threadCache'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
 import type { EmailAddress, Signal } from '@/types/server'
@@ -20,6 +22,7 @@ const props = defineProps<{ signal: Signal }>()
 const emit = defineEmits<{ discard: []; sent: [] }>()
 
 const accountStore = useAccountStore()
+const queryClient = useQueryClient()
 const { signals: threadSignals } = useSignalListQuery(() => props.signal.threadId ?? undefined)
 const { updateSignal } = useSignalStoreMutator()
 const draftsStore = useDraftsStore()
@@ -330,6 +333,7 @@ async function sendAndArchive() {
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
         const archived = await api.patchThread(accountId, sigThreadId, { status: 'archived' })
+        if (archived.isOk()) updateThreadCache(queryClient, accountId, [archived.value])
         recentActions.record({ signalId: result.value.signalId, action: 'sent', archived: archived.isOk() })
       }
       sendState.value = 'idle'
@@ -366,6 +370,7 @@ async function sendAndWait() {
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
         const followed = await api.patchThread(accountId, sigThreadId, { followupAt })
+        if (followed.isOk()) updateThreadCache(queryClient, accountId, [followed.value])
         recentActions.record({ signalId: result.value.signalId, action: 'sent', ...(followed.isOk() ? { followupAt } : {}) })
       }
       sendState.value = 'idle'

@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import { useThreadsStore } from '@/stores/threads'
-import { useThreadListQuery, useArchiveThread, useBulkArchive, useBulkMoveToInbox, useBulkLabel } from '@/composables/useThreadQueries'
+import { useThreadLoader, useThreads, useActiveThreadCount, useArchiveThread, useBulkArchive, useBulkMoveToInbox, useBulkLabel } from '@/composables/useThreadQueries'
 import { usePrefetchThreadSignals } from '@/composables/useSignalQueries'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -48,31 +48,31 @@ function statusFor(tab: TabKey): ThreadStatus | undefined {
   return tab === 'all' ? undefined : tab
 }
 
-// TanStack Query — thread list driven by current tab
-const { query: threadListQuery, threads: allThreads, hasMore, requestRefresh } = useThreadListQuery(
-  () => statusFor(activeTab.value),
-)
+// This view owns the cursor for the current tab; the threads themselves live in the shared
+// thread map, filtered here to the tab's status.
+const threadLoader = useThreadLoader(() => statusFor(activeTab.value))
+const { hasMore } = threadLoader
+const allThreads = useThreads(() => statusFor(activeTab.value))
 
-// Dedicated active-thread count for the badge (tab-independent). TanStack Query
-// deduplicates: when the active tab is 'active', both share the same cache entry.
-const { activeCount: badgeActiveCount, hasMore: badgeHasMore } = useThreadListQuery(() => 'active')
+// Active-thread count for the badge (tab-independent), read from the same map.
+const { count: badgeActiveCount, hasMore: badgeHasMore } = useActiveThreadCount()
 
 const archiveMutation = useArchiveThread()
 const bulkArchiveMutation = useBulkArchive()
 const bulkMoveToInboxMutation = useBulkMoveToInbox()
 const bulkLabelMutation = useBulkLabel()
 
-const loading = computed(() => threadListQuery.isLoading.value)
+const loading = computed(() => threadLoader.isFetching.value && allThreads.value.length === 0)
 // Same underlying state as `loading` — just held for a minimum 100ms once shown, so a
 // fetch that resolves from cache in a handful of ms doesn't register as a skeleton flash.
 const loadingDisplay = useHoldTrue(loading, 100)
 // Shown for at least 100ms per fetch: a waiter starts when the fetch starts and is
 // awaited once it finishes, so a fast refetch doesn't flash the refreshing state.
 const REFRESH_MIN_MS = 100
-const refreshing = ref(threadListQuery.isFetching.value)
+const refreshing = ref(threadLoader.isFetching.value)
 let refreshWaiter: Promise<void> = Promise.resolve()
 watch(
-  () => threadListQuery.isFetching.value,
+  () => threadLoader.isFetching.value,
   async (fetching) => {
     if (fetching) {
       refreshWaiter = new Promise((resolve) => setTimeout(resolve, REFRESH_MIN_MS))
@@ -81,10 +81,10 @@ watch(
     }
     const waiter = refreshWaiter
     await waiter
-    if (waiter === refreshWaiter && !threadListQuery.isFetching.value) refreshing.value = false
+    if (waiter === refreshWaiter && !threadLoader.isFetching.value) refreshing.value = false
   },
 )
-const error = computed(() => threadListQuery.error.value?.message ?? null)
+const error = computed(() => threadLoader.error.value?.message ?? null)
 
 // Filter out threads that are optimistically hidden (deferred delete/block pending)
 const visibleItems = computed(() => allThreads.value.filter((t) => !hiddenIds.value.has(t.threadId)))
@@ -94,7 +94,7 @@ const allSelected = computed(
 )
 
 async function handleRefresh() {
-  await requestRefresh()
+  await threadLoader.refresh()
   // Prewarm signal cache for recent threads so dots appear without waiting for
   // each row's individual useSignalListQuery to refetch.
   const now = Date.now()
@@ -108,7 +108,7 @@ async function handleRefresh() {
 
 // Update lastRefreshedAt whenever fetching completes (initial load, manual refresh, window focus, realtime, etc.)
 watch(
-  () => threadListQuery.isFetching.value,
+  () => threadLoader.isFetching.value,
   (fetching, wasFetching) => {
     if (wasFetching && !fetching) {
       lastRefreshedAt.value = formatCheckedTime()
@@ -183,7 +183,7 @@ function handleTabChange(tab: TabKey) {
 }
 
 function handleLoadMore() {
-  void threadListQuery.fetchNextPage()
+  void threadLoader.loadMore()
 }
 
 function handleBulkArchive() {
@@ -200,7 +200,7 @@ function handleBulkMoveToInbox() {
 
 function handleBulkLabel(label: string) {
   const ids = [...threadsStore.selectedIds]
-  return bulkLabelMutation.mutateAsync({ threadIds: ids, label, threads: allThreads.value })
+  return bulkLabelMutation.mutateAsync({ threadIds: ids, label })
 }
 
 // Inbox zero celebration — fires only when active tab transitions from items → 0
@@ -349,11 +349,11 @@ watch(
 
       <div v-if="hasMore" class="mt-4 flex justify-center">
         <button
-          :disabled="threadListQuery.isFetchingNextPage.value"
+          :disabled="threadLoader.isFetchingNextPage.value"
           class="rounded bg-ctp-surface0 px-4 py-2 text-sm text-ctp-text hover:bg-ctp-surface1 disabled:opacity-50"
           @click="handleLoadMore"
         >
-          {{ threadListQuery.isFetchingNextPage.value ? 'Loading…' : 'Load more' }}
+          {{ threadLoader.isFetchingNextPage.value ? 'Loading…' : 'Load more' }}
         </button>
       </div>
     </main>

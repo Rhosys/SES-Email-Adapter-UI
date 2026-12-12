@@ -1,90 +1,66 @@
 import type { QueryClient } from '@tanstack/vue-query'
 import { queryKeys } from '@/lib/queryKeys'
-import type { Thread } from '@/types/server'
+import type { Thread, ThreadListItem } from '@/types/server'
 
-type ThreadListPage = { threads: Thread[]; pagination: { cursor: string | null } }
-type ThreadListData = { pages: ThreadListPage[]; pageParams: Array<string | undefined> }
+/** Everything the client knows about a thread: list-row fields plus any detail-only fields. */
+export type CachedThread = ThreadListItem & Partial<Thread>
+export type ThreadMap = Record<string, CachedThread>
+export type ThreadPatch = Partial<CachedThread> & { threadId: string }
 
-function isThreadListData(data: unknown): data is ThreadListData {
-  return !!data && typeof data === 'object' && Array.isArray((data as ThreadListData).pages)
+/**
+ * The single write path for thread data. Shallow-merges each patch into the cached thread with
+ * the same id, so only the fields in the patch change — a list row never wipes detail-only
+ * fields, and a mutation passes only what it changed (e.g. `{ threadId, status }`). A thread not
+ * yet cached is added as given. A patch carrying an `updatedAt` older than the cached one is a
+ * stale copy (e.g. a listing that has not caught up with a write yet) and is ignored. Returns
+ * the map as it was before, for rolling back.
+ */
+export function updateThreadCache(queryClient: QueryClient, accountId: string, patches: ThreadPatch[]): ThreadMap | undefined {
+  const key = queryKeys.threads(accountId)
+  const previous = queryClient.getQueryData<ThreadMap>(key)
+  const next: ThreadMap = { ...previous }
+  for (const patch of patches) {
+    const cached = next[patch.threadId]
+    if (cached && isOlder(patch.updatedAt, cached.updatedAt)) continue
+    next[patch.threadId] = { ...cached, ...patch } as CachedThread
+  }
+  queryClient.setQueryData(key, next)
+  return previous
+}
+
+function isOlder(incoming: string | undefined, cached: string | undefined): boolean {
+  return !!incoming && !!cached && new Date(incoming).getTime() < new Date(cached).getTime()
 }
 
 /**
- * Apply a known field change to one thread's row everywhere it's cached — its detail
- * query and every cached list page it appears in — without invalidating/refetching.
+ * Rolls the given threads back to how they were in `previous` (a map `updateThreadCache`
+ * returned), leaving every other thread as it is now.
  */
-export function patchThreadCache(
-  queryClient: QueryClient,
-  accountId: string,
-  threadId: string,
-  patch: Partial<Thread> | ((thread: Thread) => Thread),
-): void {
-  const apply = (t: Thread) => (typeof patch === 'function' ? patch(t) : { ...t, ...patch })
-
-  queryClient.setQueryData<Thread>(queryKeys.threads.detail(accountId, threadId), (old) =>
-    old ? apply(old) : old,
-  )
-
-  for (const [key, data] of queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })) {
-    if (!isThreadListData(data)) continue
-    queryClient.setQueryData(key, {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        threads: page.threads.map((t) => (t.threadId === threadId ? apply(t) : t)),
-      })),
-    })
+export function restoreThreads(queryClient: QueryClient, accountId: string, previous: ThreadMap | undefined, threadIds: string[]): void {
+  const key = queryKeys.threads(accountId)
+  const next: ThreadMap = { ...queryClient.getQueryData<ThreadMap>(key) }
+  for (const id of threadIds) {
+    const before = previous?.[id]
+    if (before) next[id] = before
+    else delete next[id]
   }
+  queryClient.setQueryData(key, next)
+}
+
+export function getCachedThread(queryClient: QueryClient, accountId: string, threadId: string): CachedThread | undefined {
+  return queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId))?.[threadId]
 }
 
 /**
- * Remove one thread's row from every cached list page (e.g. it moved out of the
- * status this list is scoped to) without invalidating/refetching.
+ * Sentinel/ghost threads are never shown: a null lastSignalAt means its signals were
+ * reprocessed away; dates before Y2K are DB placeholders (epoch, etc.).
  */
-export function removeThreadFromLists(queryClient: QueryClient, accountId: string, threadId: string): void {
-  for (const [key, data] of queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })) {
-    if (!isThreadListData(data)) continue
-    queryClient.setQueryData(key, {
-      ...data,
-      pages: data.pages.map((page) => ({
-        ...page,
-        threads: page.threads.filter((t) => t.threadId !== threadId),
-      })),
-    })
-  }
+export function isVisibleThread(thread: CachedThread): boolean {
+  if (!thread.lastSignalAt) return false
+  return new Date(thread.lastSignalAt).getTime() > new Date('2000-01-01').getTime()
 }
 
-/**
- * Seed a full thread object into its detail cache and into every cached list page whose
- * status filter it matches — inserting it at the top of the first page if it isn't
- * already present there. Used when we fetched/received the authoritative Thread and want
- * to reflect it immediately, instead of invalidating the whole list.
- */
-export function upsertThreadCache(queryClient: QueryClient, accountId: string, thread: Thread): void {
-  queryClient.setQueryData(queryKeys.threads.detail(accountId, thread.threadId), thread)
-
-  for (const [key, data] of queryClient.getQueriesData({ queryKey: queryKeys.threads.all(accountId) })) {
-    if (!isThreadListData(data)) continue
-    const statusFilter = (key[2] as { status?: string } | undefined)?.status
-    if (statusFilter && statusFilter !== thread.status) {
-      // Thread no longer belongs in this status-scoped list — drop it if present.
-      queryClient.setQueryData(key, {
-        ...data,
-        pages: data.pages.map((page) => ({
-          ...page,
-          threads: page.threads.filter((t) => t.threadId !== thread.threadId),
-        })),
-      })
-      continue
-    }
-
-    const alreadyPresent = data.pages.some((page) => page.threads.some((t) => t.threadId === thread.threadId))
-    const pages = alreadyPresent
-      ? data.pages.map((page) => ({
-          ...page,
-          threads: page.threads.map((t) => (t.threadId === thread.threadId ? thread : t)),
-        }))
-      : data.pages.map((page, i) => (i === 0 ? { ...page, threads: [thread, ...page.threads] } : page))
-    queryClient.setQueryData(key, { ...data, pages })
-  }
+/** Newest activity first. */
+export function byLastSignalDesc(a: CachedThread, b: CachedThread): number {
+  return new Date(b.lastSignalAt ?? 0).getTime() - new Date(a.lastSignalAt ?? 0).getTime()
 }
