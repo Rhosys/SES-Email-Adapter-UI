@@ -4,7 +4,7 @@ import { useRouter, useRoute, RouterLink } from 'vue-router'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { useViewsQuery, useReorderViews } from '@/composables/useViewsQueries'
 import { useAccountStore } from '@/stores/account'
-import { useThreadListQuery } from '@/composables/useThreadQueries'
+import { useActiveThreadCount, useThreadLoader } from '@/composables/useThreadQueries'
 import { useQuarantineQuery } from '@/composables/useQuarantineQueries'
 import { useDraftsStore } from '@/stores/drafts'
 import { useActiveResourcesQuery } from '@/composables/useResourceQueries'
@@ -22,7 +22,10 @@ const { labels } = useLabelsQuery()
 const { sortedViews, query: viewsQuery } = useViewsQuery()
 const reorderViewsMutation = useReorderViews()
 const accountStore = useAccountStore()
-const { activeCount: threadActiveCount, hasMore: threadActiveCountHasMore } = useThreadListQuery(() => 'active')
+// The sidebar lives for the whole session, so it keeps active threads loaded (and refreshed on
+// focus once stale) for the Inbox badge whichever page is open.
+useThreadLoader(() => 'active')
+const { count: threadActiveCount, hasMore: threadActiveCountHasMore } = useActiveThreadCount()
 const { quarantineVisible: qVisible, visibleQuery: qVisibleQuery } = useQuarantineQuery(() => ({
   sender: '',
   after: '',

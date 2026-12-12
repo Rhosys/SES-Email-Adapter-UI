@@ -1,9 +1,10 @@
 import type { QueryClient } from '@tanstack/vue-query'
 import type { RouteLocationRaw } from 'vue-router'
 import { queryKeys } from '@/lib/queryKeys'
+import { getCachedThread, type CachedThread } from '@/lib/threadCache'
 import { formatRecipients, signalTitle } from '@/lib/signalTitle'
 import { isSignalAction, type RecentAction, type RsvpResponse } from '@/stores/recentActions'
-import type { Signal, Thread } from '@/types/server'
+import type { Signal } from '@/types/server'
 
 // Turns a saved transition into what the recent-changes list shows. Only the transition comes
 // from the saved entry; the title, link and every detail in the description are read from the
@@ -39,7 +40,6 @@ export function recentActionVerb(e: RecentAction): string {
 // ─── Reading the current state from the query cache ──────────────────────────
 
 type SignalPages = { pages?: Array<{ signals?: Array<Signal | null> }> }
-type ThreadPages = { pages?: Array<{ threads?: Array<Thread | null> }> }
 
 /**
  * The freshest cached copy of a signal across thread, quarantine and blocked caches. A signal can
@@ -62,28 +62,13 @@ export function findCachedSignal(queryClient: QueryClient, accountId: string, si
   return best?.signal
 }
 
-/** The freshest cached copy of a thread, from its detail query or any thread list. */
-export function findCachedThread(queryClient: QueryClient, accountId: string, threadId: string): Thread | undefined {
-  let best: { thread: Thread; updatedAt: number } | undefined
-  for (const query of queryClient.getQueryCache().findAll({ queryKey: queryKeys.threads.all(accountId) })) {
-    const data = query.state.data as (Thread & ThreadPages) | undefined
-    const thread = data?.pages
-      ? data.pages.flatMap((p) => p.threads ?? []).find((t) => t?.threadId === threadId)
-      : data?.threadId === threadId ? data : undefined
-    if (thread && (!best || query.state.dataUpdatedAt > best.updatedAt)) {
-      best = { thread, updatedAt: query.state.dataUpdatedAt }
-    }
-  }
-  return best?.thread
-}
-
 /**
  * Where the signal lives now: its thread if it has one that still exists, otherwise the
  * quarantine or blocked screen its current status puts it on.
  */
 function signalRoute(queryClient: QueryClient, accountId: string, signal: Signal): RouteLocationRaw | null {
   if (signal.threadId) {
-    const thread = findCachedThread(queryClient, accountId, signal.threadId)
+    const thread = getCachedThread(queryClient, accountId, signal.threadId)
     if (thread?.status !== 'deleted') {
       return { name: 'thread-detail', params: { id: signal.threadId }, query: { signal: signal.signalId } }
     }
@@ -141,7 +126,7 @@ function describeSignalAction(e: RecentAction, signal: Signal | undefined): stri
   }
 }
 
-function describeThreadAction(e: RecentAction, thread: Thread): string {
+function describeThreadAction(e: RecentAction, thread: CachedThread): string {
   switch (e.action) {
     case 'archived': {
       const bulk = e.bulkCount && e.bulkCount > 1 ? ` (bulk archive of ${e.bulkCount} threads)` : ''
@@ -192,7 +177,7 @@ export function resolveRecentAction(queryClient: QueryClient, accountId: string,
     }
   }
 
-  const thread = findCachedThread(queryClient, accountId, e.threadId)
+  const thread = getCachedThread(queryClient, accountId, e.threadId)
   if (!thread) return null
   return {
     ...base,
