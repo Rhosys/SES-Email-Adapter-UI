@@ -56,7 +56,7 @@ const PERSONAL_PLANS: PlanDef[] = [
       'Workflow classification (14 workflows)',
       'Quarantine with allow / block / reject',
       'Browser extension + OTP autofill',
-      '5 GB storage · 6 months retention',
+      'Maximum retention: 2 GB',
     ],
   },
   {
@@ -73,7 +73,7 @@ const PERSONAL_PLANS: PlanDef[] = [
       'Custom JavaScript rules + templates',
       'No-click DPA filing for 35+ jurisdictions',
       'Outbound webhooks (Slack, Linear, Zapier)',
-      '100 GB storage · 5 years retention',
+      'Maximum retention: 20 GB',
     ],
     recommended: true,
   },
@@ -89,7 +89,7 @@ const PERSONAL_PLANS: PlanDef[] = [
       'Priority routing on the processing pipeline',
       'Migration assist from Gmail / Outlook / Fastmail',
       'White-glove onboarding + rule-design workshop',
-      '1 TB storage · full audit trail',
+      'Maximum retention: Unlimited · full audit trail',
     ],
     accent: 'peach',
   },
@@ -120,7 +120,7 @@ const BUSINESS_PLANS: PlanDef[] = [
     priceId: 'price_company_monthly',
     features: [
       'Everything in Team, plus —',
-      'Unlimited retention + legal hold',
+      'Legal hold',
       'Full audit trail + export',
       'SAML SSO + SCIM provisioning',
       'Custom rules per department',
@@ -355,6 +355,9 @@ async function openPortal() {
       <!-- Pricing note -->
       <p class="text-xs text-ctp-subtext0">
         All prices in {{ currency.code }}. Subscriptions renew monthly. Cancel any time from the billing portal.
+      </p>
+      <p class="text-xs text-ctp-subtext0">
+        Your retention setting is only the default. Emails you save are kept indefinitely.
       </p>
     </template>
   </div>

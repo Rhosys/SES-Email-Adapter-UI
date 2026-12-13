@@ -2015,6 +2015,7 @@ useGestureHandler(settingsContentRef, {
 
                 <p class="mt-3 text-xs text-ctp-subtext0">
                   Applies to all conversations that receive new messages. Existing inactive threads keep their current retention.
+                  Emails you save are kept indefinitely, whatever this is set to.
                 </p>
               </div>
 
