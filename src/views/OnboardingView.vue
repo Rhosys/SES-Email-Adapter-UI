@@ -90,8 +90,8 @@ const upgradeModalOpen = ref(false)
 // behind minPlan: 'premium'). Led by retention/storage — the reason the user
 // reached this prompt — then the broader capabilities so the value gap is clear.
 const PLAN_COMPARISON: { label: string; free: string; paid: string }[] = [
-  { label: 'Retention', free: '6 months', paid: 'Unlimited' },
-  { label: 'Storage', free: '5 GB', paid: '1 TB' },
+  { label: 'Default retention', free: 'Up to 6 months', paid: 'Unlimited' },
+  { label: 'Maximum retention', free: '2 GB', paid: 'Unlimited' },
   { label: 'Domains', free: '3', paid: 'Unlimited' },
   { label: 'Custom rules & templates', free: '—', paid: 'Included' },
   { label: 'JMAP for any email client', free: '—', paid: 'Included' },
@@ -535,10 +535,14 @@ onUnmounted(() => {
       <!-- ── Step 3: Retention ──────────────────────────────────────────────── -->
       <section v-else-if="step === 3">
         <h2 class="mb-1 text-xl font-semibold">Choose your retention</h2>
-        <p class="mb-6 text-sm text-ctp-subtext0">
+        <p class="mb-3 text-sm text-ctp-subtext0">
           You're set up and about to test sending and receiving — before you do, it's worth
           getting your retention right so it matches your privacy needs. You can change this
           anytime in Settings.
+        </p>
+        <p class="mb-6 rounded-lg border border-ctp-surface1 bg-ctp-surface0/40 px-4 py-3 text-sm text-ctp-subtext1">
+          Emails you save are kept indefinitely. This is just the default retention for
+          everything else.
         </p>
 
         <div class="space-y-2">
@@ -578,8 +582,8 @@ onUnmounted(() => {
               </svg>
             </span>
             <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium text-ctp-yellow">Unlimited</p>
-              <p class="text-xs text-ctp-subtext0">Save critical communications forever, it's worth the upgrade</p>
+              <p class="text-sm font-medium text-ctp-yellow">Unlimited default retention</p>
+              <p class="text-xs text-ctp-subtext0">Keep everything forever, not just the emails you save</p>
             </div>
           </button>
         </div>
@@ -701,10 +705,10 @@ onUnmounted(() => {
                 </svg>
               </span>
               <div>
-                <h2 class="text-base font-semibold text-ctp-text">Unlock unlimited retention</h2>
+                <h2 class="text-base font-semibold text-ctp-text">Unlock unlimited default retention</h2>
                 <p class="mt-1 text-sm text-ctp-subtext0">
-                  Longer retention and larger storage are part of our paid plans. Upgrade for full
-                  control over how long your conversations are kept.
+                  Emails you save are always kept indefinitely. A paid plan extends the default to
+                  everything else, so every conversation is kept for as long as you want.
                 </p>
               </div>
             </div>
@@ -734,7 +738,7 @@ onUnmounted(() => {
                 class="rounded-lg border border-ctp-surface1 px-4 py-2 text-sm font-medium text-ctp-subtext1 hover:border-ctp-surface2 hover:text-ctp-text"
                 @click="upgradeModalOpen = false"
               >
-                Keep current retention
+                Keep current default
               </button>
               <button
                 type="button"
