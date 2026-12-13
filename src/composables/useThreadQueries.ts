@@ -322,6 +322,40 @@ export function useLabelThread() {
   })
 }
 
+// One save/unsave request per thread at a time. The backend applies each request in full (attachments,
+// signals, then the thread) before answering, so overlapping toggles for the same thread would interleave.
+const pendingSaves = new Map<string, Promise<unknown>>()
+
+// Saving pins a thread permanently; unsaving puts it back on the account's retention. Saved threads carry
+// no retentionDuration, so saving clears it optimistically; on unsave the server's response supplies it.
+// The UI shows the new state straight away and keeps the request in flight behind it.
+export function useSetThreadSaved() {
+  const queryClient = useQueryClient()
+  const accountStore = useAccountStore()
+
+  return useMutation({
+    mutationFn: async ({ threadId, saved }: { threadId: string; saved: boolean }) => {
+      const previous = pendingSaves.get(threadId) ?? Promise.resolve()
+      const run = previous.catch(() => undefined).then(() => api.patchThread(accountStore.accountId!, threadId, { saved }))
+      pendingSaves.set(threadId, run)
+      try {
+        return unwrap(await run)
+      } finally {
+        if (pendingSaves.get(threadId) === run) pendingSaves.delete(threadId)
+      }
+    },
+    onMutate: ({ threadId, saved }) =>
+      optimistic(queryClient, accountStore.accountId!, [{ threadId, saved, ...(saved ? { retentionDuration: undefined } : {}) }]),
+    onError: (_err, _vars, context) => rollback(queryClient, context),
+    onSuccess: (thread, { threadId }, context) => {
+      // A later toggle is still queued behind this one: its optimistic state is what the user sees, so
+      // this (older) response must not overwrite it.
+      if (pendingSaves.has(threadId)) return
+      updateThreadCache(queryClient, context.accountId, [thread])
+    },
+  })
+}
+
 export function useSnoozeThread() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()

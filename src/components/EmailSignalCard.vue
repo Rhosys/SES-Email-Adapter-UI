@@ -7,6 +7,7 @@ import { useAccountStore } from '@/stores/account'
 import { isAdminUser } from '@/stores/admin'
 import { useRulesQuery } from '@/composables/useRulesQueries'
 import { useSignalStoreMutator } from '@/composables/useSignalQueries'
+import { useThreadMap, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { api } from '@/lib/api'
 import ActionBadge from '@/components/ActionBadge.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
@@ -27,6 +28,15 @@ const expanded = ref(props.defaultExpanded)
 const reprocessing = ref(false)
 const reprocessError = ref<string | null>(null)
 const threadId = computed(() => props.signal.threadId)
+const threadMap = useThreadMap()
+const setSavedMutation = useSetThreadSaved()
+const threadSaved = computed(() => (threadId.value ? threadMap.value[threadId.value]?.saved === true : false))
+
+// Saving is a thread-level action: this item does exactly what the thread's own menu item does.
+function saveThreadPermanently() {
+  if (!threadId.value) return
+  setSavedMutation.mutate({ threadId: threadId.value, saved: true })
+}
 
 const signalMatchedRules = computed(() => {
   if (!isInboundEmailSignal(props.signal)) return []
@@ -433,6 +443,15 @@ const iframeStyle = {
       >
         <CopyMenuItem class="px-4" :value="signal.signalId" label="Signal ID" />
         <CopyMenuItem v-if="threadId" class="px-4" :value="threadId" label="Thread ID" />
+        <button
+          v-if="threadId && !threadSaved"
+          class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
+          role="menuitem"
+          @click="saveThreadPermanently"
+        >
+          <span aria-hidden="true">📌</span>
+          Save thread permanently
+        </button>
         <button
           class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
           role="menuitem"

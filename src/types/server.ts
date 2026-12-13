@@ -52,7 +52,10 @@ export type QuarantineStatus = 'quarantine_visible' | 'quarantine_hidden'
 
 export type SignalSource = 'system' | 'user'
 
-export type RetentionDuration = 'P1M' | 'P2M' | 'P3M' | 'P5M' | 'P6M' | 'P1Y' | 'P2Y' | 'P5Y' | 'P10Y' | 'P100Y' | 'Infinity'
+export type RetentionDuration =
+  | 'P1M' | 'P2M' | 'P3M' | 'P5M' | 'P6M' | 'P1Y' | 'P2Y' | 'P5Y' | 'P10Y' | 'P100Y' | 'Infinity'
+  // Unsaving a thread lengthens its retention to whole months so at least a month remains (e.g. 'P27M').
+  | `P${number}M` | `P${number}Y`
 
 export type UnknownSenderPolicy =
   | 'allow_all'
@@ -153,7 +156,10 @@ export interface Thread {
   deletedAt?: string
   createdAt: string
   updatedAt: string
+  // Absent while the thread is saved — a saved thread has no retention to speak of.
   retentionDuration?: RetentionDuration
+  // Pinned permanently: neither the thread nor any signal under it expires.
+  saved?: boolean
   urgency?: ThreadUrgency
   followupAt?: string
   // Denormalised from latest inbound signal

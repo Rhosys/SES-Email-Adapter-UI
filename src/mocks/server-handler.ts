@@ -89,11 +89,19 @@ export async function handleMockRequest(method: string, url: string, body?: unkn
   if (method === 'PATCH' && params) {
     const thread = mockThreads.find((a) => a.threadId === params!.threadId)
     if (!thread) return { status: 404, body: { title: 'Not found' } }
-    const patchBody = (body ?? {}) as { status?: Thread['status']; labels?: string[]; followupAt?: string }
+    const patchBody = (body ?? {}) as { status?: Thread['status']; labels?: string[]; followupAt?: string; saved?: boolean }
     if (patchBody.status !== undefined) thread.status = patchBody.status
     if (patchBody.labels !== undefined) thread.labels = patchBody.labels
     if (patchBody.followupAt !== undefined) thread.followupAt = patchBody.followupAt
     if (patchBody.status === 'deleted') thread.deletedAt = new Date().toISOString()
+    // Mirrors the API: a saved thread has no retentionDuration; unsaving restores one.
+    if (patchBody.saved === true) {
+      thread.saved = true
+      delete thread.retentionDuration
+    } else if (patchBody.saved === false) {
+      delete thread.saved
+      thread.retentionDuration = 'P6M'
+    }
     thread.updatedAt = new Date().toISOString()
     return { status: 200, body: thread }
   }

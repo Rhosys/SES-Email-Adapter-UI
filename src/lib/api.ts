@@ -98,6 +98,7 @@ export interface PatchThreadBody {
   status?: ThreadStatus
   labels?: string[]
   followupAt?: string
+  saved?: boolean
 }
 
 export interface QuarantineSignalListParams {
