@@ -322,6 +322,22 @@ export function useLabelThread() {
   })
 }
 
+// Saving pins a thread permanently; unsaving puts it back on the account's retention. Saved threads carry
+// no retentionDuration, so saving clears it optimistically; on unsave the server's response supplies it.
+export function useSetThreadSaved() {
+  const queryClient = useQueryClient()
+  const accountStore = useAccountStore()
+
+  return useMutation({
+    mutationFn: async ({ threadId, saved }: { threadId: string; saved: boolean }) =>
+      unwrap(await api.patchThread(accountStore.accountId!, threadId, { saved })),
+    onMutate: ({ threadId, saved }) =>
+      optimistic(queryClient, accountStore.accountId!, [{ threadId, saved, ...(saved ? { retentionDuration: undefined } : {}) }]),
+    onError: (_err, _vars, context) => rollback(queryClient, context),
+    onSuccess: (thread, _vars, context) => updateThreadCache(queryClient, context.accountId, [thread]),
+  })
+}
+
 export function useSnoozeThread() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()

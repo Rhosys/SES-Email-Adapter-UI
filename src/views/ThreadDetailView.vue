@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, computed, ref, nextTick, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
-import { useThreadDetailQuery, useArchiveThread, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread } from '@/composables/useThreadQueries'
+import { useThreadDetailQuery, useArchiveThread, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { useSignalListQuery, useCreateDraft as useCreateDraftMutation } from '@/composables/useSignalQueries'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
@@ -48,6 +48,7 @@ const deleteMutation = useDeleteThread()
 const labelMutation = useLabelThread()
 const snoozeMutation = useSnoozeThread()
 const unsubscribeMutation = useUnsubscribeThread()
+const setSavedMutation = useSetThreadSaved()
 
 const threadId = computed(() => route.params.id as string)
 
@@ -101,7 +102,7 @@ const senderDomain = computed(() => {
 })
 
 const availableUntil = computed(() => {
-  if (!thread.value?.retentionDuration) return null
+  if (thread.value?.saved || !thread.value?.retentionDuration) return null
   return retentionExpiresAt(thread.value.createdAt, thread.value.retentionDuration)
 })
 
@@ -269,6 +270,27 @@ const hasUnsubscribe = computed(() =>
 )
 
 const canUnsubscribe = computed(() => hasUnsubscribe.value && thread.value?.status === 'active')
+
+function saveThreadPermanently() {
+  setSavedMutation.mutate(
+    { threadId: threadId.value, saved: true },
+    { onError: () => { notify('Could not save this thread — please try again.') } },
+  )
+}
+
+async function stopSavingThread() {
+  const confirmed = await confirmAction({
+    title: 'Stop saving this thread?',
+    message: 'This thread will no longer be saved permanently, and will be deleted automatically when its retention period expires.',
+    confirmLabel: 'Stop saving',
+    confirmVariant: 'danger',
+  })
+  if (!confirmed) return
+  setSavedMutation.mutate(
+    { threadId: threadId.value, saved: false },
+    { onError: () => { notify('Could not update this thread — please try again.') } },
+  )
+}
 
 async function deleteThread() {
   const confirmed = await confirmAction({
@@ -494,11 +516,21 @@ async function removeLabel(label: string) {
         <OverflowMenu
           v-if="thread.status !== 'deleted'"
           label="More actions"
-          menu-width-class="w-44"
+          menu-width-class="w-56"
           sheet-title="Thread actions"
           trigger-class="flex h-8 w-8 items-center justify-center rounded border border-ctp-surface1 text-ctp-subtext1 hover:border-ctp-overlay0 hover:text-ctp-text"
         >
           <CopyMenuItem class="px-3" :value="threadId" label="Thread ID" />
+          <button
+            v-if="!thread.saved"
+            type="button"
+            role="menuitem"
+            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
+            @click="saveThreadPermanently()"
+          >
+            <span aria-hidden="true">📌</span>
+            Save thread permanently
+          </button>
           <button
             v-if="senderDomain && thread.recipientAddress"
             type="button"
@@ -576,12 +608,15 @@ async function removeLabel(label: string) {
         />
         <!-- Line 4: Secondary badges (workflow, signal count, labels) -->
         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <span
-            v-if="!thread.retentionDuration"
-            class="rounded-full bg-ctp-green/15 px-2 py-0.5 text-xs font-medium text-ctp-green"
+          <button
+            v-if="thread.saved"
+            type="button"
+            class="cursor-pointer rounded-full bg-ctp-green/15 px-2 py-0.5 text-xs font-medium text-ctp-green hover:bg-ctp-green/25"
+            title="Saved permanently — click to stop saving"
+            @click="stopSavingThread()"
           >
             📌 Saved
-          </span>
+          </button>
           <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
             v-if="dedupedSignals.length > 0"
