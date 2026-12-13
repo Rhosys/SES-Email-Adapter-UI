@@ -116,6 +116,38 @@ describe('InboxView — regression gate', () => {
     expect(wrapper.findComponent({ name: 'InboxEmpty' }).exists()).toBe(true)
   })
 
+  it('keeps showing the list (no skeleton) while refetching when the view has threads', async () => {
+    vi.mocked(api.listThreads).mockResolvedValue(ok({
+      threads: [mockThread({ threadId: 't1' })],
+      pagination: { cursor: null },
+    }))
+    const wrapper = await mountView()
+
+    vi.mocked(api.listThreads).mockReturnValue(new Promise(() => {}))
+    wrapper.findComponent({ name: 'InboxTabBar' }).vm.$emit('change', 'all')
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"][aria-label="Loading inbox…"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-thread-id]')).toHaveLength(1)
+  })
+
+  it('shows "Checking for new mail" instead of the skeleton when other views have threads but this one is empty', async () => {
+    vi.mocked(api.listThreads).mockResolvedValue(ok({
+      threads: [mockThread({ threadId: 't1', status: 'active' })],
+      pagination: { cursor: null },
+    }))
+    const wrapper = await mountView()
+
+    vi.mocked(api.listThreads).mockReturnValue(new Promise(() => {}))
+    wrapper.findComponent({ name: 'InboxTabBar' }).vm.$emit('change', 'archived')
+    await flushPromises()
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    await flushPromises()
+
+    expect(wrapper.find('[role="status"][aria-label="Loading inbox…"]').exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'InboxEmpty' }).text()).toContain('Checking for new mail')
+  })
+
   it('shows error banner on fetch failure', async () => {
     vi.mocked(api.listThreads).mockResolvedValue(err(new ApiError(500, 'Server error')))
     const wrapper = await mountView()
