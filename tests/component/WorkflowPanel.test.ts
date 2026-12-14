@@ -66,7 +66,7 @@ describe('WorkflowPanel', () => {
     expect(link.attributes('href')).toBe(data.actionUrl)
   })
 
-  it('renders ConversationPanel for conversation workflow', () => {
+  it('renders no banner for a conversation workflow (reply needed is a header badge)', () => {
     const data: ConversationData = {
       sentiment: 'neutral',
       requiresReply: true,
@@ -74,7 +74,7 @@ describe('WorkflowPanel', () => {
     const wrapper = mount(WorkflowPanel, {
       props: { signal: makeSignal('conversation', data) },
     })
-    expect(wrapper.text()).toContain('Reply needed')
+    expect(wrapper.text()).not.toContain('Reply needed')
   })
 
   it('renders nothing for a conversation workflow with no reply needed', () => {

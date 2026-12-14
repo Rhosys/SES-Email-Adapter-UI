@@ -91,7 +91,7 @@ function proposeAlternativeTime() {
       >
         Cancelled
       </span>
-      <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+      <RecentlyUpdatedBadge :signal-id="signal.signalId" />
     </div>
 
     <div class="mb-3 space-y-1 text-sm text-ctp-subtext1">

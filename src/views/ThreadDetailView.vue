@@ -18,6 +18,7 @@ import { useThreadResourcesQuery } from '@/composables/useResourceQueries'
 import { visibleLabels, findLabelMeta } from '@/lib/labels'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { api } from '@/lib/api'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import UnsubscribePanel from '@/components/panels/UnsubscribePanel.vue'
 import ThreadResources from '@/components/ThreadResources.vue'
@@ -81,8 +82,10 @@ const { resources: threadResources } = useThreadResourcesQuery(() => threadId.va
 const workflowGroups = computed(() => {
   const groups = aggregateWorkflowPanels(dedupedSignals.value)
   const resources = threadResources.value
-  if (resources.length === 0) return groups
-  return groups
+  // Reply-needed is shown as a badge in the header; the conversation panel has no content of its own.
+  const shown = groups.filter((group) => group.workflow !== 'conversation')
+  if (resources.length === 0) return shown
+  return shown
     .map((group) => ({
       ...group,
       entries: group.entries.filter((entry) => !workflowMatchesResource(group.workflow, entry, resources)),
@@ -269,7 +272,7 @@ const hasUnsubscribe = computed(() =>
   signalItems.value.some((s) => isInboundEmailSignal(s) && s.data.unsubscribe),
 )
 
-const canUnsubscribe = computed(() => hasUnsubscribe.value && thread.value?.status === 'active')
+const canUnsubscribe = computed(() => hasUnsubscribe.value)
 
 function saveThreadPermanently() {
   setSavedMutation.mutate(
@@ -349,16 +352,18 @@ async function loadMore() {
 const primaryBadgeLabel = computed(() => {
   if (!thread.value) return ''
   if (thread.value.status === 'deleted') return 'Deleted'
-  const latest = latestSignal.value
-  if (latest && isInboundEmailSignal(latest) && latest.data.workflow === 'conversation' && latest.data.workflowData && 'requiresReply' in latest.data.workflowData && latest.data.workflowData.requiresReply) return 'Reply Needed'
   if (thread.value.status === 'archived') return 'Archived'
   return 'Active'
+})
+
+const replyNeeded = computed(() => {
+  const latest = latestSignal.value
+  return !!latest && isInboundEmailSignal(latest) && latest.data.workflow === 'conversation' && !!latest.data.workflowData && 'requiresReply' in latest.data.workflowData && !!latest.data.workflowData.requiresReply
 })
 
 const primaryBadgeClass = computed(() => {
   switch (primaryBadgeLabel.value) {
     case 'Deleted': return 'bg-ctp-red/20 text-ctp-red'
-    case 'Reply Needed': return 'bg-ctp-peach/20 text-ctp-peach'
     case 'Archived': return 'bg-ctp-surface1 text-ctp-subtext0'
     default: return 'bg-ctp-green/20 text-ctp-green'
   }
@@ -596,8 +601,14 @@ async function removeLabel(label: string) {
       <!-- Thread header -->
       <div class="mb-6">
         <!-- Line 1: Primary badge + Summary (multiline allowed) -->
+        <!-- Mobile: full-width narrow alert bar -->
+        <div
+          class="-mx-4 mb-3 border-y border-ctp-surface0 px-4 py-1.5 text-xs font-medium sm:hidden"
+          :class="primaryBadgeClass"
+          data-testid="primary-status-bar"
+        >{{ primaryBadgeLabel }}</div>
         <div class="flex items-start gap-2">
-          <span class="mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-xs font-medium" :class="primaryBadgeClass">{{ primaryBadgeLabel }}</span>
+          <span class="mt-0.5 hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium sm:inline" :class="primaryBadgeClass">{{ primaryBadgeLabel }}</span>
           <h1 class="text-lg font-semibold text-ctp-text">{{ thread.summary }}</h1>
         </div>
         <!-- Line 2: From / Alias -->
@@ -617,6 +628,11 @@ async function removeLabel(label: string) {
           >
             📌 Saved
           </button>
+          <span
+            v-if="replyNeeded"
+            class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
+          >Reply needed</span>
+          <RecentlyUpdatedBadge :thread-id="threadId" />
           <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
             v-if="dedupedSignals.length > 0"

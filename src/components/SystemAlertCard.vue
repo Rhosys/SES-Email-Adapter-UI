@@ -53,7 +53,7 @@ const iconColor = computed(() => severity.value === 'error' ? 'text-ctp-red' : '
         <path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 10.5a1 1 0 110-2 1 1 0 010 2zM8.75 4v4.5h-1.5V4h1.5z"/>
       </svg>
       <span class="text-sm font-medium text-ctp-text">{{ title }}</span>
-      <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+      <RecentlyUpdatedBadge :signal-id="signal.signalId" />
       <span class="ml-auto text-xs text-ctp-subtext0">{{ new Date(signal.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) }}</span>
     </div>
 

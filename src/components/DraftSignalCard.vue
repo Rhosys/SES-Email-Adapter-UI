@@ -415,7 +415,7 @@ async function discard() {
         <span class="shrink-0 rounded-full bg-ctp-mauve/20 px-2 py-0.5 text-xs text-ctp-mauve">
           Draft
         </span>
-        <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+        <RecentlyUpdatedBadge :signal-id="signal.signalId" />
         <span class="truncate text-sm text-ctp-subtext1">
           {{ subject || toInput || 'New draft' }}
         </span>

@@ -39,7 +39,7 @@ async function cancelSend() {
     <div class="flex items-center justify-between rounded-t-lg bg-ctp-peach/10 px-4 py-2">
       <span class="flex items-center gap-2">
         <span class="text-sm font-medium text-ctp-green">Sent</span>
-        <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+        <RecentlyUpdatedBadge :signal-id="signal.signalId" />
       </span>
       <span v-if="cancellable" class="text-xs text-ctp-subtext0">
         Undo available for {{ remainingSeconds }}s

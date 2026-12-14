@@ -408,7 +408,7 @@ const iframeStyle = {
             title="Higher-than-normal spam score"
             >⚠ Possible spam</span
           >
-          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" />
         </div>
         <div
           v-if="replyToLabel"
