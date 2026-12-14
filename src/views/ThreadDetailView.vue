@@ -272,7 +272,7 @@ const hasUnsubscribe = computed(() =>
   signalItems.value.some((s) => isInboundEmailSignal(s) && s.data.unsubscribe),
 )
 
-const canUnsubscribe = computed(() => hasUnsubscribe.value && thread.value?.status !== 'deleted')
+const canUnsubscribe = computed(() => hasUnsubscribe.value)
 
 function saveThreadPermanently() {
   setSavedMutation.mutate(
