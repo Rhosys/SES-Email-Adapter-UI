@@ -61,9 +61,11 @@ function actionsForEntry(idx: number): SignalAction[] {
 const visibleEntries = computed((): { entry: WorkflowData; idx: number }[] => {
   if (!resolvedGroup.value) return []
   const { workflow, entries } = resolvedGroup.value
-  return entries
+  const visible = entries
     .map((entry, idx) => ({ entry, idx }))
     .filter(({ entry, idx }) => isWorkflowEntryVisible(workflow, entry, actionsForEntry(idx).length > 0))
+  // A newsletter thread gets one block (the newest), not one per issue.
+  return workflow === 'content' ? visible.slice(0, 1) : visible
 })
 
 const showUnsubscribeFooter = computed(() =>
