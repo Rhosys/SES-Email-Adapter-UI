@@ -364,18 +364,6 @@ export interface CalendarEventSignal extends SignalBase {
   data: CalendarEventData
 }
 
-// Calendar invite invalid
-
-export interface CalendarInviteInvalidData {
-  reason: string
-  linkedSignalId: string
-}
-
-export interface CalendarInviteInvalidSignal extends SignalBase {
-  type: 'calendar_invite_invalid'
-  data: CalendarInviteInvalidData
-}
-
 // Domain misconfiguration
 
 export interface DomainMisconfigurationData {
@@ -400,7 +388,6 @@ export type Signal =
   | InvalidTemplateFunctionSignal
   | AutoSendBlockedSignal
   | CalendarEventSignal
-  | CalendarInviteInvalidSignal
   | DomainMisconfigurationSignal
 
 export type SignalType = Signal['type']

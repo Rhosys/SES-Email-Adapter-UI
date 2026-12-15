@@ -6,7 +6,6 @@ import type {
   InvalidTemplateFunctionSignal,
   AutoSendBlockedSignal,
   DomainMisconfigurationSignal,
-  CalendarInviteInvalidSignal,
 } from '@/types/server'
 
 type SystemSignal =
@@ -14,7 +13,6 @@ type SystemSignal =
   | InvalidTemplateFunctionSignal
   | AutoSendBlockedSignal
   | DomainMisconfigurationSignal
-  | CalendarInviteInvalidSignal
 
 const props = defineProps<{ signal: SystemSignal }>()
 
@@ -24,7 +22,6 @@ const title = computed(() => {
     case 'invalid_template_function': return 'Template Function Error'
     case 'auto_send_blocked': return 'Outbound Message Blocked'
     case 'domain_misconfiguration': return 'Domain Misconfiguration'
-    case 'calendar_invite_invalid': return 'Invalid Calendar Invite'
     default: return 'System Alert'
   }
 })
@@ -36,7 +33,6 @@ const severity = computed(() => {
       return 'error'
     case 'auto_send_blocked':
     case 'domain_misconfiguration':
-    case 'calendar_invite_invalid':
       return 'warning'
     default: return 'warning'
   }
@@ -85,14 +81,6 @@ const iconColor = computed(() => severity.value === 'error' ? 'text-ctp-red' : '
       <p class="text-sm text-ctp-subtext1">
         Domain <span class="font-medium text-ctp-text">{{ signal.data.domain }}</span> is misconfigured
         for alias <span class="font-medium text-ctp-text">{{ signal.data.aliasAddress }}</span>.
-      </p>
-      <p class="mt-1 text-xs text-ctp-subtext0">{{ signal.data.reason }}</p>
-    </template>
-
-    <!-- calendar_invite_invalid -->
-    <template v-else-if="signal.type === 'calendar_invite_invalid'">
-      <p class="text-sm text-ctp-subtext1">
-        A calendar invite could not be processed.
       </p>
       <p class="mt-1 text-xs text-ctp-subtext0">{{ signal.data.reason }}</p>
     </template>
