@@ -7,7 +7,6 @@ import { useAccountStore } from '@/stores/account'
 import { isAdminUser } from '@/stores/admin'
 import { useRulesQuery } from '@/composables/useRulesQueries'
 import { useSignalStoreMutator } from '@/composables/useSignalQueries'
-import { useThreadMap, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { api } from '@/lib/api'
 import ActionBadge from '@/components/ActionBadge.vue'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
@@ -28,15 +27,6 @@ const expanded = ref(props.defaultExpanded)
 const reprocessing = ref(false)
 const reprocessError = ref<string | null>(null)
 const threadId = computed(() => props.signal.threadId)
-const threadMap = useThreadMap()
-const setSavedMutation = useSetThreadSaved()
-const threadSaved = computed(() => (threadId.value ? threadMap.value[threadId.value]?.saved === true : false))
-
-// Saving is a thread-level action: this item does exactly what the thread's own menu item does.
-function saveThreadPermanently() {
-  if (!threadId.value) return
-  setSavedMutation.mutate({ threadId: threadId.value, saved: true })
-}
 
 const signalMatchedRules = computed(() => {
   if (!isInboundEmailSignal(props.signal)) return []
@@ -444,28 +434,11 @@ const iframeStyle = {
         <CopyMenuItem class="px-4" :value="signal.signalId" label="Signal ID" />
         <CopyMenuItem v-if="threadId" class="px-4" :value="threadId" label="Thread ID" />
         <button
-          v-if="threadId && !threadSaved"
-          class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
-          role="menuitem"
-          @click="saveThreadPermanently"
-        >
-          <span aria-hidden="true">📌</span>
-          Save thread permanently
-        </button>
-        <button
           class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
           role="menuitem"
           @click="viewSignalObject"
         >
-          Show signal object
-        </button>
-        <button
-          v-if="hasOriginalEmail && isEmailSignal(signal)"
-          class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
-          role="menuitem"
-          @click="viewOriginalEmail"
-        >
-          View original email
+          Show details
         </button>
         <button
           v-if="signalMatchedRules.length"
@@ -601,14 +574,21 @@ const iframeStyle = {
 
   </div>
 
-  <!-- Signal object modal -->
+  <!-- Signal details modal -->
   <Teleport to="body">
     <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions,vuejs-accessibility/click-events-have-key-events -->
     <div v-if="showSignalObjectModal" class="fixed inset-0 z-[200] flex items-center justify-center bg-ctp-base/80 p-2 sm:p-4" @click.self="showSignalObjectModal = false">
       <div class="relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-ctp-surface1 bg-ctp-mantle shadow-2xl">
         <div class="flex items-center justify-between border-b border-ctp-surface0 bg-ctp-mantle px-4 py-3">
-          <h3 class="text-sm font-semibold text-ctp-text">Signal object</h3>
+          <h3 class="text-sm font-semibold text-ctp-text">Signal details</h3>
           <div class="flex items-center gap-2">
+            <button
+              v-if="hasOriginalEmail && isEmailSignal(signal)"
+              class="rounded-md px-3 py-2 text-xs text-ctp-subtext0 hover:bg-ctp-surface0 hover:text-ctp-mauve"
+              @click="showSignalObjectModal = false; viewOriginalEmail()"
+            >
+              View original email
+            </button>
             <button
               v-if="signalObjectJson"
               class="rounded-md px-3 py-2 text-xs text-ctp-subtext0 hover:bg-ctp-surface0 hover:text-ctp-mauve"
