@@ -233,6 +233,8 @@ export interface InboundEmailSignalData {
   replyTo?: EmailAddress
   subject: string
   body?: string
+  /** Estimated rendered height of `body` in CSS px — a heuristic hint, not a measurement. */
+  bodyHeight?: number
   attachments: Attachment[]
   headers: Record<string, string>
   recipientAddress: string
