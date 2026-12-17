@@ -237,11 +237,11 @@ export const api = {
   listSignals(
     accountId: string,
     threadId: string,
-    params: { cursor?: string; limit?: number } = {},
+    params: { cursor?: string } = {},
   ): Promise<Result<SignalListWire, ApiError>> {
+    // The server sets the page size: calendar cards are collapsed within a page, so it serves the largest one.
     const qs = new URLSearchParams()
     if (params.cursor) qs.set('cursor', params.cursor)
-    if (params.limit) qs.set('limit', String(params.limit))
     const query = qs.toString()
     return request<SignalListWire>(
       `/accounts/${accountId}/threads/${threadId}/signals${query ? `?${query}` : ''}`,
