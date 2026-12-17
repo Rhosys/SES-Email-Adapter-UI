@@ -369,15 +369,31 @@ const emailSrcDoc = computed(() => {
 // native touch — the source of the "can't scroll/tap/select" bug — and could
 // not be made to pass single-finger touches through while still catching a
 // pinch (touches starting inside a sandboxed iframe never reach the parent).
-const iframeStyle = {
+// The backend estimates the body's rendered height (the sandboxed iframe can't
+// report its own). It is only a hint: the CSS min-height below stays as the floor,
+// and a missing/invalid estimate falls back to the viewport-capped frame. The cap
+// mirrors the backend's MAX_ESTIMATED_HEIGHT_PX so a bad value can't blow up the card.
+const MAX_BODY_HEIGHT_PX = 30_000
+const bodyHeightEstimate = computed(() => {
+  if (!isInboundEmailSignal(props.signal)) return undefined
+  const h = props.signal.data.bodyHeight
+  if (typeof h !== 'number' || !Number.isFinite(h) || h <= 0) return undefined
+  return Math.min(Math.round(h), MAX_BODY_HEIGHT_PX)
+})
+
+const iframeStyle = computed(() => ({
   // Scales with viewport height (capped at 650px) instead of a fixed floor,
   // so the card doesn't dwarf small mobile viewports; dvh accounts for
   // mobile browser chrome that 100vh ignores.
   minHeight: 'min(650px, 60dvh)',
-  maxHeight: 'calc(100dvh - 160px)',
+  // With an estimate the frame grows to fit the email and the page scrolls;
+  // without one it is capped to the viewport and the email scrolls inside it.
+  ...(bodyHeightEstimate.value !== undefined
+    ? { height: `${bodyHeightEstimate.value}px` }
+    : { maxHeight: 'calc(100dvh - 160px)' }),
   border: 'none',
   display: 'block',
-}
+}))
 </script>
 
 <template>
@@ -460,6 +476,27 @@ const iframeStyle = {
       </OverflowMenu>
     </div>
 
+    <!-- Action bar — sits above the body so Reply stays reachable on long emails. Clicking
+         anywhere on the bar toggles the body, same as the header (the header button is the
+         keyboard/AT path, so the bar itself stays out of the tab order). -->
+    <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions,vuejs-accessibility/click-events-have-key-events -->
+    <div
+      v-if="signal.type === 'email'"
+      class="signal-card__actions flex cursor-pointer flex-wrap items-center justify-end gap-2 border-t border-ctp-surface0 px-4 py-2 transition-colors hover:bg-ctp-surface0/30 sm:px-5 sm:py-3"
+      data-testid="email-action-bar"
+      @click="expanded = !expanded"
+    >
+      <button
+        class="flex items-center gap-1.5 rounded-lg border border-ctp-surface1 px-3 py-1.5 text-xs text-ctp-subtext1 hover:border-ctp-mauve hover:text-ctp-mauve"
+        @click.stop="$emit('reply')"
+      >
+        <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M6 3.5L1 8l5 4.5V9.5c4.5 0 7.5 1.5 9 4.5-.5-4.5-3-8-9-8V3.5z"/>
+        </svg>
+        Reply
+      </button>
+    </div>
+
     <!-- Email body -->
     <template v-if="expanded && signal.type === 'email'">
       <div class="signal-card__body border-t border-ctp-surface1">
@@ -484,7 +521,11 @@ const iframeStyle = {
         <div v-else-if="signal.data.body">
           <!-- Native touch handling: no overlay sits on the iframe, so scroll,
                link taps, text selection and pinch-to-zoom all work directly. -->
-          <div class="overflow-y-auto bg-white min-h-[min(650px,60dvh)] max-h-[calc(100dvh-160px)]" data-testid="email-body-container">
+          <div
+            class="bg-white min-h-[min(650px,60dvh)]"
+            :class="bodyHeightEstimate === undefined ? 'overflow-y-auto max-h-[calc(100dvh-160px)]' : ''"
+            data-testid="email-body-container"
+          >
             <!--
               SECURITY — the sandbox below renders UNTRUSTED email HTML. Do not
               add `allow-scripts` or `allow-same-origin` (enforced by
@@ -557,21 +598,6 @@ const iframeStyle = {
         </div>
       </div>
     </template>
-
-    <!-- Signal footer — reply action (always visible, even when collapsed) -->
-    <div v-if="signal.type === 'email'" class="flex flex-wrap items-center justify-end gap-2 border-t border-ctp-surface0 px-4 py-2 sm:px-5 sm:py-3">
-      <button
-        class="flex items-center gap-1.5 rounded-lg border border-ctp-surface1 px-3 py-1.5 text-xs text-ctp-subtext1 hover:border-ctp-mauve hover:text-ctp-mauve"
-        @click="$emit('reply')"
-      >
-        <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-          <path d="M6 3.5L1 8l5 4.5V9.5c4.5 0 7.5 1.5 9 4.5-.5-4.5-3-8-9-8V3.5z"/>
-        </svg>
-        Reply
-      </button>
-    </div>
-
-
   </div>
 
   <!-- Signal details modal -->
