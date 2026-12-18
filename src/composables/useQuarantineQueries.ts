@@ -116,7 +116,13 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
 
 export function useAllowQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
-    unwrap(await api.quarantineResponse(accountId, signalId, 'active')),
+    unwrap(await api.quarantineResponse(accountId, signalId, 'allow_sender')),
+  )
+}
+
+export function useAllowOnlyThisQuarantinedSignal() {
+  return useQuarantineMutation(async (accountId, signalId) =>
+    unwrap(await api.quarantineResponse(accountId, signalId, 'allow_signal')),
   )
 }
 
