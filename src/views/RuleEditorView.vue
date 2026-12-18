@@ -218,6 +218,7 @@ const ACTION_META: Record<RuleActionType, ActionMeta> = {
   set_urgency: { label: 'Set urgency', description: 'Override urgency level' },
   forward: { label: 'Forward', description: 'Forward to a verified target' },
   approve_sender: { label: 'Approve sender', description: 'Whitelist the sender' },
+  approve_signal: { label: 'Approve this email', description: 'Deliver this email without approving the sender' },
   suppress_notification: { label: 'Suppress notification', description: 'Deliver without notification' },
   auto_draft: { label: 'Auto draft', description: 'Pre-draft a reply' },
   forwardCalendarInvite: {

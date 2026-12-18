@@ -80,6 +80,7 @@ export const RULE_ACTION_TYPES = [
   'approve_sender',
   'auto_draft',
   'forwardCalendarInvite',
+  'approve_signal',
 ] as const
 export type RuleActionType = (typeof RULE_ACTION_TYPES)[number]
 
