@@ -203,35 +203,28 @@ watchEffect(() => {
 // ─── Actions editor ───────────────────────────────────────────────────────────
 
 interface ActionMeta {
-  type: RuleActionType
   label: string
   description: string
 }
 
-const ACTION_META: ActionMeta[] = [
-  { type: 'block_hidden', label: 'Block (hidden)', description: 'Silently discard — sender not notified' },
-  { type: 'block_reject', label: 'Block (reject)', description: 'Discard and bounce to sender' },
-  { type: 'quarantine_visible', label: 'Quarantine', description: 'Hold for manual review' },
-  {
-    type: 'quarantine_hidden',
-    label: 'Quarantine (hidden)',
-    description: 'Hold without user notification',
+const ACTION_META: Record<RuleActionType, ActionMeta> = {
+  block_hidden: { label: 'Block (hidden)', description: 'Silently discard — sender not notified' },
+  block_reject: { label: 'Block (reject)', description: 'Discard and bounce to sender' },
+  quarantine_visible: { label: 'Quarantine', description: 'Hold for manual review' },
+  quarantine_hidden: { label: 'Quarantine (hidden)', description: 'Hold without user notification' },
+  archive: { label: 'Archive', description: 'Archive the thread immediately' },
+  assign_label: { label: 'Assign label', description: 'Tag with a label' },
+  assign_workflow: { label: 'Assign workflow', description: 'Override workflow' },
+  set_urgency: { label: 'Set urgency', description: 'Override urgency level' },
+  forward: { label: 'Forward', description: 'Forward to a verified target' },
+  approve_sender: { label: 'Approve sender', description: 'Whitelist the sender' },
+  suppress_notification: { label: 'Suppress notification', description: 'Deliver without notification' },
+  auto_draft: { label: 'Auto draft', description: 'Pre-draft a reply' },
+  forwardCalendarInvite: {
+    label: 'Forward calendar invite',
+    description: 'Forward calendar invites to another address',
   },
-  { type: 'archive', label: 'Archive', description: 'Archive the thread immediately' },
-  { type: 'assign_label', label: 'Assign label', description: 'Tag with a label' },
-  { type: 'assign_workflow', label: 'Assign workflow', description: 'Override workflow' },
-  { type: 'set_urgency', label: 'Set urgency', description: 'Override urgency level' },
-  { type: 'forward', label: 'Forward', description: 'Forward to a verified target' },
-  { type: 'approve_sender', label: 'Approve sender', description: 'Whitelist the sender' },
-  {
-    type: 'suppress_notification',
-    label: 'Suppress notification',
-    description: 'Deliver without notification',
-  },
-  { type: 'auto_draft', label: 'Auto draft', description: 'Pre-draft a reply' },
-  { type: 'pong', label: 'Pong', description: 'Send an acknowledgement reply' },
-  { type: 'forwardCalendarInvite', label: 'Forward calendar invite', description: 'Forward calendar invites to another address' },
-]
+}
 
 const URGENCY_OPTIONS = ['critical', 'high', 'normal', 'low', 'silent']
 
@@ -801,7 +794,7 @@ watch(signalAction, (val) => {
             aria-label="Action type to add"
             class="flex-1 rounded border border-ctp-surface1 bg-ctp-mantle px-2 py-1.5 text-xs text-ctp-text focus:border-ctp-mauve focus:outline-none"
           >
-            <option v-for="m in ACTION_META" :key="m.type" :value="m.type">
+            <option v-for="(m, type) in ACTION_META" :key="type" :value="type">
               {{ m.label }} — {{ m.description }}
             </option>
           </select>

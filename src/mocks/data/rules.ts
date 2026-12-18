@@ -172,7 +172,7 @@ export const mockRules: Rule[] = [
     name: 'Auto-reply to support tickets',
     condition: '{"and":[{"==":[{"var":"signal.workflow"},"support"]},{"==":[{"var":"signal.from.domain"},"cloudflare.com"]}]}',
     conditionType: 'json_logic',
-    actions: [{ type: 'pong' }],
+    actions: [{ type: 'auto_draft' }],
     status: 'disabled',
     priorityOrder: 103,
     createdAt: '2026-05-01T00:00:00Z',

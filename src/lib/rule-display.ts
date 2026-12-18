@@ -1,7 +1,7 @@
 import type { Rule, RuleActionType } from '@/types/server'
 import logger from '@/lib/logger'
 
-export const ACTION_LABELS: Partial<Record<RuleActionType, string>> = {
+export const ACTION_LABELS: Record<RuleActionType, string> = {
   block_hidden: 'Block (hidden)',
   block_reject: 'Block (reject)',
   quarantine_visible: 'Quarantine',
@@ -14,11 +14,10 @@ export const ACTION_LABELS: Partial<Record<RuleActionType, string>> = {
   approve_sender: 'Approve',
   suppress_notification: 'Suppress',
   auto_draft: 'Auto draft',
-  pong: 'Pong',
   forwardCalendarInvite: 'Forward calendar',
 }
 
-export const ACTION_COLORS: Partial<Record<RuleActionType, string>> = {
+export const ACTION_COLORS: Record<RuleActionType, string> = {
   block_hidden: 'text-ctp-red bg-ctp-red/10',
   block_reject: 'text-ctp-red bg-ctp-red/10',
   quarantine_visible: 'text-ctp-peach bg-ctp-peach/10',
@@ -29,8 +28,9 @@ export const ACTION_COLORS: Partial<Record<RuleActionType, string>> = {
   forward: 'text-ctp-sapphire bg-ctp-sapphire/10',
   set_urgency: 'text-ctp-yellow bg-ctp-yellow/10',
   suppress_notification: 'text-ctp-lavender bg-ctp-lavender/10',
-  pong: 'text-ctp-teal bg-ctp-teal/10',
   auto_draft: 'text-ctp-mauve bg-ctp-mauve/10',
+  assign_workflow: 'text-ctp-subtext0 bg-ctp-surface1',
+  forwardCalendarInvite: 'text-ctp-subtext0 bg-ctp-surface1',
 }
 
 export function conditionSummary(rule: Rule): string {

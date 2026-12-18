@@ -66,21 +66,22 @@ export type SenderPolicy = 'allow' | 'block_hidden' | 'block_reject' | 'report_v
 
 export type UserRole = 'admin' | 'member' | 'viewer'
 
-export type RuleActionType =
-  | 'assign_label'
-  | 'assign_workflow'
-  | 'archive'
-  | 'forward'
-  | 'block_hidden'
-  | 'block_reject'
-  | 'quarantine_visible'
-  | 'quarantine_hidden'
-  | 'set_urgency'
-  | 'suppress_notification'
-  | 'pong'
-  | 'approve_sender'
-  | 'auto_draft'
-  | 'forwardCalendarInvite'
+export const RULE_ACTION_TYPES = [
+  'assign_label',
+  'assign_workflow',
+  'archive',
+  'forward',
+  'block_hidden',
+  'block_reject',
+  'quarantine_visible',
+  'quarantine_hidden',
+  'set_urgency',
+  'suppress_notification',
+  'approve_sender',
+  'auto_draft',
+  'forwardCalendarInvite',
+] as const
+export type RuleActionType = (typeof RULE_ACTION_TYPES)[number]
 
 // ─── Account ──────────────────────────────────────────────────────────────────
 
