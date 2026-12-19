@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Attachment, Signal } from '@/types/server'
 import { isEmailSignal, isInboundEmailSignal } from '@/lib/signal-guards'
@@ -373,12 +373,38 @@ const emailSrcDoc = computed(() => {
 // report its own). It is only a hint: the CSS min-height below stays as the floor,
 // and a missing/invalid estimate falls back to the viewport-capped frame. The cap
 // mirrors the backend's MAX_ESTIMATED_HEIGHT_PX so a bad value can't blow up the card.
+//
+// The estimate depends on the frame width (text wraps far more on a phone), so the
+// backend sends one per CSS breakpoint. We measure the frame and use the estimate for
+// the largest width that still fits it: a mismatch then errs toward spare space rather
+// than a clipped email. Before the first measurement the narrowest (tallest) one is used.
 const MAX_BODY_HEIGHT_PX = 30_000
+const bodyContainer = ref<HTMLElement | null>(null)
+const frameWidth = ref(0)
+let frameObserver: ResizeObserver | undefined
+
+watch(bodyContainer, (el) => {
+  frameObserver?.disconnect()
+  frameObserver = undefined
+  if (!el) return
+  frameWidth.value = el.clientWidth
+  if (typeof ResizeObserver === 'undefined') return
+  frameObserver = new ResizeObserver(() => {
+    frameWidth.value = el.clientWidth
+  })
+  frameObserver.observe(el)
+})
+onBeforeUnmount(() => frameObserver?.disconnect())
+
 const bodyHeightEstimate = computed(() => {
   if (!isInboundEmailSignal(props.signal)) return undefined
-  const h = props.signal.data.bodyHeight
-  if (typeof h !== 'number' || !Number.isFinite(h) || h <= 0) return undefined
-  return Math.min(Math.round(h), MAX_BODY_HEIGHT_PX)
+  const usable = (props.signal.data.bodyHeights ?? [])
+    .filter((e) => Number.isFinite(e.width) && Number.isFinite(e.height) && e.width > 0 && e.height > 0)
+    .sort((a, b) => a.width - b.width)
+  if (usable.length === 0) return undefined
+  const fitting = usable.filter((e) => e.width <= frameWidth.value)
+  const pick = fitting[fitting.length - 1] ?? usable[0]!
+  return Math.min(Math.round(pick.height), MAX_BODY_HEIGHT_PX)
 })
 
 const iframeStyle = computed(() => ({
@@ -522,6 +548,7 @@ const iframeStyle = computed(() => ({
           <!-- Native touch handling: no overlay sits on the iframe, so scroll,
                link taps, text selection and pinch-to-zoom all work directly. -->
           <div
+            ref="bodyContainer"
             class="bg-white min-h-[min(650px,60dvh)]"
             :class="bodyHeightEstimate === undefined ? 'overflow-y-auto max-h-[calc(100dvh-160px)]' : ''"
             data-testid="email-body-container"
