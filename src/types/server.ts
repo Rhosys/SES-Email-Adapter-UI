@@ -223,6 +223,11 @@ export interface SignalAction {
   text: string | null
 }
 
+export interface BodyHeightEstimate {
+  width: number
+  height: number
+}
+
 export interface InboundEmailSignalData {
   receivedAt: string
   summary: string
@@ -233,8 +238,8 @@ export interface InboundEmailSignalData {
   replyTo?: EmailAddress
   subject: string
   body?: string
-  /** Estimated rendered height of `body` in CSS px — a heuristic hint, not a measurement. */
-  bodyHeight?: number
+  /** Estimated rendered height of `body` in CSS px at several frame widths (ascending) — a heuristic hint, not a measurement. */
+  bodyHeights?: BodyHeightEstimate[]
   attachments: Attachment[]
   headers: Record<string, string>
   recipientAddress: string
