@@ -16,6 +16,7 @@ const SIGNAL_COMPLETIONS: JsCompletion[] = [
   { path: 'signal.workflow', label: 'workflow', type: 'string', example: 'conversation' },
   { path: 'signal.spamScore', label: 'spamScore', type: 'number', example: '0.02' },
   { path: 'signal.hasCalendarInvite', label: 'hasCalendarInvite', type: 'boolean', example: 'true' },
+  { path: 'signal.unsubscribe', label: 'unsubscribe', type: '{ type, url } | undefined', example: '{ type: "server", url: "https://…" }' },
   { path: 'signal.type', label: 'type', type: 'string', example: 'email' },
 ]
 

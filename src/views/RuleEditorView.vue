@@ -657,6 +657,7 @@ watch(signalAction, (val) => {
               <div class="font-mono text-ctp-mauve">signal.workflow</div><div class="text-ctp-subtext0">Detected workflow</div>
               <div class="font-mono text-ctp-mauve">signal.spamScore</div><div class="text-ctp-subtext0">0–10 spam score</div>
               <div class="font-mono text-ctp-mauve">signal.hasCalendarInvite</div><div class="text-ctp-subtext0">Message carries a calendar invite (boolean)</div>
+              <div class="font-mono text-ctp-mauve">signal.unsubscribe</div><div class="text-ctp-subtext0">Unsubscribe link: { type: server/website/mailto, url }, absent when there is none</div>
               <div class="font-mono text-ctp-mauve">thread.workflow</div><div class="text-ctp-subtext0">Thread workflow</div>
               <div class="font-mono text-ctp-mauve">thread.urgency</div><div class="text-ctp-subtext0">critical/high/normal/low/silent</div>
               <div class="font-mono text-ctp-mauve">thread.labels</div><div class="text-ctp-subtext0">Applied label IDs (array)</div>
