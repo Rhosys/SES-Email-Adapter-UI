@@ -479,3 +479,17 @@ describe('evalLogic', () => {
     expect(evalLogic({}, email)).toBe(false)
   })
 })
+
+// A presence check ("!!") has no operator of its own in the builder: it is read as `not_equals ""`
+// and saved back as a `!=` comparison, which also matches a signal that has no value at all.
+describe('builder round trip of a presence check', () => {
+  it('reads {"!!":{"var":"signal.subject"}} as not_equals ""', () => {
+    expect(parseLeaf({ '!!': { var: 'signal.subject' } })).toEqual({ field: 'signal.subject', operator: 'not_equals', value: '' })
+  })
+
+  it('saves it back as {"!=":[var, ""]}, which matches a signal without the field', () => {
+    const saved = serializeCondition(logicToGroups('{"!!":{"var":"signal.subject"}}'))
+    expect(saved).toBe('{"!=":[{"var":"signal.subject"},""]}')
+    expect(evalLogic(JSON.parse(saved), { signal: {} })).toBe(true)
+  })
+})
