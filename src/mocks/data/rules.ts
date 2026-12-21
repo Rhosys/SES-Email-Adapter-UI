@@ -65,7 +65,7 @@ export const mockRules: Rule[] = [
   {
     ruleId: 'rule_sys_newsletter',
     name: 'Detect newsletters',
-    condition: '{"or":[{"!!":{"var":"signal.headers.List-Unsubscribe"}},{"in":[{"var":"signal.subject"},["newsletter","digest","weekly update","daily briefing"]]}]}',
+    condition: '{"or":[{"!!":{"var":"signal.unsubscribe"}},{"in":["newsletter",{"var":"signal.subject"}]},{"in":["digest",{"var":"signal.subject"}]},{"in":["weekly update",{"var":"signal.subject"}]},{"in":["daily briefing",{"var":"signal.subject"}]}]}',
     conditionType: 'json_logic',
     actions: [{ type: 'assign_workflow', value: 'content' }, { type: 'assign_label', value: 'lbl_2' }],
     status: 'enabled',
