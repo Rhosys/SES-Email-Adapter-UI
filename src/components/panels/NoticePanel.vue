@@ -13,6 +13,8 @@ const typeLabel: Record<NoticeData['noticeType'], string> = {
   government: 'Government notice',
   account_notification: 'Account notification',
   security_awareness: 'Security awareness',
+  bounce: 'Delivery failure',
+  enforcement_action: 'Account action',
   other: 'Notice',
 }
 
@@ -22,6 +24,17 @@ const effectiveDateLabel = (() => {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
+  })
+})()
+
+const actionDeadlineLabel = (() => {
+  if (!props.data.actionDeadline) return null
+  return new Date(props.data.actionDeadline).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
   })
 })()
 </script>
@@ -50,7 +63,24 @@ const effectiveDateLabel = (() => {
     <div class="flex flex-wrap items-center gap-2">
       <span class="text-sm text-ctp-subtext1">{{ data.provider }}</span>
       <span class="text-xs text-ctp-subtext0">{{ typeLabel[data.noticeType] }}</span>
+      <span
+        v-if="data.requiresAction"
+        class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
+      >
+        Action needed
+      </span>
     </div>
+
+    <p v-if="actionDeadlineLabel" class="mt-1 text-xs font-medium text-ctp-peach">
+      Act by {{ actionDeadlineLabel }}
+    </p>
+
+    <p v-if="data.failedAddress" class="mt-1 text-xs text-ctp-subtext0">
+      Undeliverable to {{ data.failedAddress }}
+    </p>
+    <p v-if="data.bounceReason" class="mt-1 font-mono text-xs text-ctp-subtext0">
+      {{ data.bounceReason }}
+    </p>
 
     <div v-if="data.referenceNumber" class="mt-2">
       <code class="rounded bg-ctp-surface1 px-2 py-0.5 font-mono text-xs text-ctp-text">
@@ -70,6 +100,17 @@ const effectiveDateLabel = (() => {
         class="text-xs text-ctp-blue hover:underline"
       >
         View document →
+      </a>
+    </div>
+
+    <div v-if="data.actionUrl" class="mt-3">
+      <a
+        :href="data.actionUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="text-xs text-ctp-blue hover:underline"
+      >
+        Resolve →
       </a>
     </div>
   </div>

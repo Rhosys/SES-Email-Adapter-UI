@@ -125,6 +125,11 @@ const interviewLabel = computed(() => {
       Interview: {{ interviewLabel }}
     </p>
 
+    <p v-if="data.contactName || data.contactEmail" class="mt-1 text-xs text-ctp-subtext0">
+      Contact: {{ data.contactName }}
+      <a v-if="data.contactEmail" :href="`mailto:${data.contactEmail}`" class="text-ctp-blue hover:underline">{{ data.contactEmail }}</a>
+    </p>
+
     <div v-if="primaryAction || allActions.length" class="mt-3 flex flex-col gap-1">
       <a
         v-if="primaryAction"

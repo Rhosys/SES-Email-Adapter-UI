@@ -88,6 +88,8 @@ const appointmentLabel = computed(() => {
 
     <p v-if="data.location" class="mt-1 text-xs text-ctp-subtext0">📍 {{ data.location }}</p>
 
+    <p v-if="data.patientName" class="mt-1 text-xs text-ctp-subtext0">Patient: {{ data.patientName }}</p>
+
     <div v-if="data.portalUrl" class="mt-3">
       <a
         :href="data.portalUrl"

@@ -19,6 +19,11 @@ const typeLabel: Record<TravelData['travelType'], string> = {
   boarding_pass: 'Boarding pass',
 }
 
+const boardingTimeLabel = computed(() => {
+  if (!props.data.boardingTime) return null
+  return new Date(props.data.boardingTime).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+})
+
 const departureLabel = computed(() => {
   if (!props.data.departureDate) return null
   const d = new Date(props.data.departureDate)
@@ -98,6 +103,12 @@ const departureLabel = computed(() => {
       :class="departureLabel.urgent ? 'font-medium text-ctp-peach' : 'text-ctp-subtext0'"
     >
       {{ departureLabel.text }}
+    </p>
+
+    <p v-if="data.flightNumber || data.seatNumber || boardingTimeLabel" class="mt-1 text-xs text-ctp-subtext0">
+      <span v-if="data.flightNumber">Flight {{ data.flightNumber }}</span>
+      <span v-if="data.seatNumber"> · Seat {{ data.seatNumber }}</span>
+      <span v-if="boardingTimeLabel"> · Boarding {{ boardingTimeLabel }}</span>
     </p>
 
     <div v-if="data.passengers?.length" class="mt-1 text-xs text-ctp-subtext0">

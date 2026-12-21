@@ -412,6 +412,7 @@ export interface AuthData {
 export interface ConversationData {
   sentiment: 'positive' | 'neutral' | 'negative' | 'urgent'
   requiresReply: boolean
+  muteUrl?: string
 }
 
 export interface CrmData {
@@ -427,6 +428,8 @@ export interface PackageData {
   trackingUrl?: string
   estimatedDelivery?: string
   items?: Array<{ name: string; quantity: string; price?: string }>
+  totalAmount?: string
+  currency?: string
 }
 
 export interface TravelData {
@@ -440,6 +443,9 @@ export interface TravelData {
   passengers?: Array<{ name: string }>
   totalAmount?: string
   currency?: string
+  flightNumber?: string
+  seatNumber?: string
+  boardingTime?: string
 }
 
 export interface PaymentsData {
@@ -453,6 +459,7 @@ export interface PaymentsData {
   accountLastFour?: string
   downloadUrl?: string
   managementUrl?: string
+  paymentUrl?: string
 }
 
 export interface ContentData {
@@ -470,11 +477,16 @@ export interface ContentData {
 }
 
 export interface NoticeData {
-  noticeType: 'terms_update' | 'privacy_policy' | 'data_processor' | 'cookie_policy' | 'compliance' | 'service_notice' | 'government' | 'account_notification' | 'security_awareness' | 'other'
+  noticeType: 'terms_update' | 'privacy_policy' | 'data_processor' | 'cookie_policy' | 'compliance' | 'service_notice' | 'government' | 'account_notification' | 'security_awareness' | 'bounce' | 'enforcement_action' | 'other'
   provider: string
   effectiveDate?: string
   referenceNumber?: string
   documentUrl?: string
+  requiresAction?: boolean
+  actionDeadline?: string
+  actionUrl?: string
+  failedAddress?: string
+  bounceReason?: string
 }
 
 export interface HealthcareData {
@@ -484,6 +496,7 @@ export interface HealthcareData {
   location?: string
   requiresAction: boolean
   portalUrl?: string
+  patientName?: string
 }
 
 export interface JobData {
@@ -494,6 +507,8 @@ export interface JobData {
   salary?: string
   interviewDate?: string
   applicationStatus?: 'submitted' | 'reviewing' | 'interview' | 'offer' | 'rejected'
+  contactName?: string
+  contactEmail?: string
   actionUrl?: string
 }
 
@@ -507,11 +522,13 @@ export interface SupportData {
 }
 
 export interface EventsData {
-  eventType: 'ticket_confirmation' | 'reminder' | 'update' | 'cancellation' | 'venue_change'
+  eventType: 'save_the_date' | 'ticket_confirmation' | 'reminder' | 'update' | 'cancellation' | 'venue_change'
   eventName: string
   venueName?: string
   venueAddress?: string
+  eventDate?: string
   eventStartDatetime?: string
+  eventEndDate?: string
   eventEndDatetime?: string
   description?: string
   performer?: string

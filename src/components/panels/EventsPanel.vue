@@ -19,13 +19,15 @@ const formattedAmount = computed(() => {
 })
 
 const eventDateLabel = computed(() => {
-  if (!props.data.eventStartDatetime) return null
-  const key = dayKey(props.data.eventStartDatetime)
+  const start = props.data.eventStartDatetime ?? props.data.eventDate
+  if (!start) return null
+  const end = props.data.eventEndDatetime ?? props.data.eventEndDate
+  const key = dayKey(start)
   const now = new Date()
   const tomorrow = new Date(now)
   tomorrow.setDate(now.getDate() + 1)
   return {
-    text: formatResourceDate(props.data.eventStartDatetime),
+    text: end ? `${formatResourceDate(start)} – ${formatResourceDate(end)}` : formatResourceDate(start),
     urgent: key === dayKey(now) || key === dayKey(tomorrow),
   }
 })
