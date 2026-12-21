@@ -75,7 +75,7 @@ const isBcc = computed(() => {
 
 const envelopeSender = computed(() => {
   if (!isInboundEmailSignal(props.signal)) return null
-  const returnPath = props.signal.data.headers['Return-Path'] ?? props.signal.data.headers['return-path']
+  const returnPath = props.signal.data.headers['return-path']?.[0]
   if (!returnPath) return null
   const cleaned = returnPath.replace(/[<>]/g, '').trim()
   if (!isEmailSignal(props.signal)) return cleaned

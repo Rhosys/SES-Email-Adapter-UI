@@ -224,7 +224,8 @@ export interface InboundEmailSignalData {
   subject: string
   body?: string
   attachments: Attachment[]
-  headers: Record<string, string>
+  /** Every header line of the email, by lowercased name, values in the order they appear (topmost first). */
+  headers: Record<string, string[]>
   recipientAddress: string
   workflow: Workflow
   workflowData?: WorkflowData
