@@ -361,6 +361,12 @@ const replyNeeded = computed(() => {
   return !!latest && isInboundEmailSignal(latest) && latest.data.workflow === 'conversation' && !!latest.data.workflowData && 'requiresReply' in latest.data.workflowData && !!latest.data.workflowData.requiresReply
 })
 
+const muteUrl = computed(() => {
+  const latest = latestSignal.value
+  if (!latest || !isInboundEmailSignal(latest) || latest.data.workflow !== 'conversation' || !latest.data.workflowData) return undefined
+  return 'muteUrl' in latest.data.workflowData ? latest.data.workflowData.muteUrl : undefined
+})
+
 const primaryBadgeClass = computed(() => {
   switch (primaryBadgeLabel.value) {
     case 'Deleted': return 'bg-ctp-red/20 text-ctp-red'
@@ -632,6 +638,13 @@ async function removeLabel(label: string) {
             v-if="replyNeeded"
             class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
           >Reply needed</span>
+          <a
+            v-if="muteUrl"
+            :href="muteUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="px-1 text-xs text-ctp-blue hover:underline"
+          >Mute thread →</a>
           <RecentlyUpdatedBadge :thread-id="threadId" />
           <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
