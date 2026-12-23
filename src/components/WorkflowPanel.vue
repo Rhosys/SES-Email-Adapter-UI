@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Signal, SignalAction, Workflow, WorkflowData, WorkflowDataMap } from '@/types/server'
+import type { NoticeData, Signal, SignalAction, Workflow, WorkflowData, WorkflowDataMap } from '@/types/server'
 import type { WorkflowGroup } from '@/lib/workflow-aggregator'
 import { isInboundEmailSignal } from '@/lib/signal-guards'
 import { isWorkflowEntryVisible } from '@/lib/workflow-visibility'
+import { isResourceDatePast } from '@/lib/resourceDate'
 import AsyncButton from './ui/AsyncButton.vue'
 import AuthPanel from './panels/AuthPanel.vue'
 import ConversationPanel from './panels/ConversationPanel.vue'
@@ -58,12 +59,36 @@ function actionsForEntry(idx: number): SignalAction[] {
   return idx === 0 ? entryActions.value : []
 }
 
+// Notices that still need the user to act, newest first — an elapsed deadline no longer counts.
+const openNotices = computed((): NoticeData[] => {
+  if (resolvedGroup.value?.workflow !== 'notice') return []
+  return resolvedGroup.value.entries
+    .map((entry) => narrowWorkflowData('notice', entry))
+    .filter((notice) => notice.requiresAction && !(notice.actionDeadline && isResourceDatePast(notice.actionDeadline)))
+})
+
+// The other distinct open deadlines, listed on the one notice card instead of getting their own.
+const otherNotices = computed((): NoticeData[] => {
+  const seen = new Set([openNotices.value[0]?.actionDeadline])
+  return openNotices.value.filter(({ actionDeadline }) => {
+    if (!actionDeadline || seen.has(actionDeadline)) return false
+    seen.add(actionDeadline)
+    return true
+  })
+})
+
 const visibleEntries = computed((): { entry: WorkflowData; idx: number }[] => {
   if (!resolvedGroup.value) return []
   const { workflow, entries } = resolvedGroup.value
   const visible = entries
     .map((entry, idx) => ({ entry, idx }))
     .filter(({ entry, idx }) => isWorkflowEntryVisible(workflow, entry, actionsForEntry(idx).length > 0))
+  // Notice threads group by sender, so they get one card: the newest that still needs action,
+  // else the newest with anything to show.
+  if (workflow === 'notice') {
+    const open = visible.find(({ entry }) => entry === openNotices.value[0])
+    return open ? [open] : visible.slice(0, 1)
+  }
   // A newsletter thread gets one block (the newest), not one per issue.
   return workflow === 'content' ? visible.slice(0, 1) : visible
 })
@@ -114,7 +139,7 @@ const showUnsubscribeFooter = computed(() =>
         <TravelPanel v-else-if="resolvedGroup!.workflow === 'travel'" :data="narrowWorkflowData('travel', visibleEntries[0].entry)" :compact="compact" />
         <PaymentsPanel v-else-if="resolvedGroup!.workflow === 'payments'" :data="narrowWorkflowData('payments', visibleEntries[0].entry)" :compact="compact" />
         <ContentPanel v-else-if="resolvedGroup!.workflow === 'content'" :data="narrowWorkflowData('content', visibleEntries[0].entry)" :compact="compact" />
-        <NoticePanel v-else-if="resolvedGroup!.workflow === 'notice'" :data="narrowWorkflowData('notice', visibleEntries[0].entry)" :compact="compact" />
+        <NoticePanel v-else-if="resolvedGroup!.workflow === 'notice'" :data="narrowWorkflowData('notice', visibleEntries[0].entry)" :other-notices="otherNotices" :compact="compact" />
         <HealthcarePanel v-else-if="resolvedGroup!.workflow === 'healthcare'" :data="narrowWorkflowData('healthcare', visibleEntries[0].entry)" :compact="compact" />
         <JobPanel v-else-if="resolvedGroup!.workflow === 'job'" :data="narrowWorkflowData('job', visibleEntries[0].entry)" :actions="entryActions" :compact="compact" />
         <SupportPanel v-else-if="resolvedGroup!.workflow === 'support'" :data="narrowWorkflowData('support', visibleEntries[0].entry)" :compact="compact" />
@@ -142,7 +167,7 @@ const showUnsubscribeFooter = computed(() =>
         <TravelPanel v-else-if="resolvedGroup!.workflow === 'travel'" :data="narrowWorkflowData('travel', visibleEntries[0].entry)" :compact="compact" />
         <PaymentsPanel v-else-if="resolvedGroup!.workflow === 'payments'" :data="narrowWorkflowData('payments', visibleEntries[0].entry)" :compact="compact" />
         <ContentPanel v-else-if="resolvedGroup!.workflow === 'content'" :data="narrowWorkflowData('content', visibleEntries[0].entry)" :compact="compact" />
-        <NoticePanel v-else-if="resolvedGroup!.workflow === 'notice'" :data="narrowWorkflowData('notice', visibleEntries[0].entry)" :compact="compact" />
+        <NoticePanel v-else-if="resolvedGroup!.workflow === 'notice'" :data="narrowWorkflowData('notice', visibleEntries[0].entry)" :other-notices="otherNotices" :compact="compact" />
         <HealthcarePanel v-else-if="resolvedGroup!.workflow === 'healthcare'" :data="narrowWorkflowData('healthcare', visibleEntries[0].entry)" :compact="compact" />
         <JobPanel v-else-if="resolvedGroup!.workflow === 'job'" :data="narrowWorkflowData('job', visibleEntries[0].entry)" :actions="entryActions" :compact="compact" />
         <SupportPanel v-else-if="resolvedGroup!.workflow === 'support'" :data="narrowWorkflowData('support', visibleEntries[0].entry)" :compact="compact" />

@@ -109,3 +109,15 @@ describe('formatResourceDate', () => {
     expect(result).toMatch(/\d{1,2}:\d{2}/)
   })
 })
+
+describe('formatResourceDate day counting', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('counts calendar days, not elapsed hours', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 23, 19, 0, 0)) // Dec 23, 7pm local
+    expect(formatResourceDate('2026-12-25')).toMatch(/^In 2 days, /)
+  })
+})

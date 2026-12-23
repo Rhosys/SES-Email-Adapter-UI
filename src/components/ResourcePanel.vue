@@ -63,7 +63,7 @@ function handleCardClick(event: MouseEvent, resource: Resource) {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="text-sm font-medium text-ctp-text">
-              {{ resource.title || workflowLabel[resource.workflow] || resource.workflow }}
+              {{ resource.title || workflowLabel[resource.workflow] }}
             </span>
             <span
               v-if="resource.status === 'complete'"

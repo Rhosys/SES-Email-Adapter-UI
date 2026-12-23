@@ -500,11 +500,16 @@ export interface ContentData {
 }
 
 export interface NoticeData {
-  noticeType: 'terms_update' | 'privacy_policy' | 'data_processor' | 'cookie_policy' | 'compliance' | 'service_notice' | 'government' | 'account_notification' | 'security_awareness' | 'other'
+  noticeType: 'terms_update' | 'privacy_policy' | 'data_processor' | 'cookie_policy' | 'compliance' | 'service_notice' | 'government' | 'account_notification' | 'security_awareness' | 'bounce' | 'enforcement_action' | 'other'
   provider: string
   effectiveDate?: string
   referenceNumber?: string
   documentUrl?: string
+  requiresAction?: boolean
+  actionDeadline?: string
+  actionUrl?: string
+  failedAddress?: string
+  bounceReason?: string
 }
 
 export interface HealthcareData {
@@ -883,7 +888,9 @@ export interface StatsResponse {
 
 export type ResourceStatus = 'active' | 'complete'
 
-export type ResourceWorkflow = 'package' | 'travel' | 'payments' | 'healthcare' | 'job' | 'events'
+export const RESOURCE_WORKFLOWS = ['package', 'travel', 'payments', 'healthcare', 'job', 'events'] as const
+
+export type ResourceWorkflow = (typeof RESOURCE_WORKFLOWS)[number]
 
 export interface ResourceAsset {
   type: 'qr_code' | 'barcode' | 'pkpass'
