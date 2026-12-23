@@ -142,6 +142,18 @@ describe('resolveRecentAction — derives everything but the transition from the
     expect(row?.to).toEqual({ name: 'spam-detail', params: { id: 'sig_q' } })
   })
 
+  it('describes Allow Sender as releasing all of the sender\'s quarantined email', () => {
+    seedThreadSignals('thr_1', [email({ status: 'active' })])
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_1', action: 'released' }))
+    expect(row?.description).toBe('Allowed alice@x.com, releasing this and their other quarantined email into the inbox.')
+  })
+
+  it('describes Allow This Email as releasing only this email, without allowing the sender', () => {
+    seedThreadSignals('thr_1', [email({ status: 'active' })])
+    const row = resolveRecentAction(testQueryClient, ACC, entry({ signalId: 'sig_1', action: 'released_signal' }))
+    expect(row).toMatchObject({ verb: 'Released', description: 'Let this email from alice@x.com into the inbox without allowing the sender.' })
+  })
+
   it('prefers the most recently updated copy when a signal is cached in two places', () => {
     vi.useFakeTimers()
     // A stale thread copy (signals caches are checked first) and a newer quarantine copy, as

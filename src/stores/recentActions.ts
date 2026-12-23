@@ -23,6 +23,7 @@ export type SignalTransition =
   | { action: 'send_cancelled' }
   | { action: 'rsvp'; response: RsvpResponse }
   | { action: 'released' }
+  | { action: 'released_signal' }
   | { action: 'blocked' }
   | { action: 'dismissed' }
   | { action: 'deleted'; deletedTitle: string }

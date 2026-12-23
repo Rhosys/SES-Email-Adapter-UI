@@ -63,7 +63,7 @@ type QuarantineResponseResult = { thread?: { threadId: string }; signal?: unknow
 
 function useQuarantineMutation(
   action: (accountId: string, signalId: string) => Promise<QuarantineResponseResult>,
-  transition: 'released' | 'blocked' | 'dismissed',
+  transition: 'released' | 'released_signal' | 'blocked' | 'dismissed',
 ) {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
@@ -130,7 +130,7 @@ export function useAllowQuarantinedSignal() {
 export function useAllowOnlyThisQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'allow_signal')),
-    'released',
+    'released_signal',
   )
 }
 

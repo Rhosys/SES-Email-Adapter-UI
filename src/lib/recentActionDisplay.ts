@@ -23,6 +23,7 @@ const VERB: Record<Exclude<RecentAction['action'], 'rsvp'>, string> = {
   sent: 'Sent',
   send_cancelled: 'Unsent',
   released: 'Released',
+  released_signal: 'Released',
   blocked: 'Blocked',
   dismissed: 'Dismissed',
   deleted: 'Deleted',
@@ -118,6 +119,7 @@ function describeSignalAction(e: RecentAction, signal: Signal | undefined): stri
       return `${RSVP_VERB[e.response]} the invitation${when}${notified}.`
     }
     case 'released': return `Allowed ${senderOf(signal)}, releasing this and their other quarantined email into the inbox.`
+    case 'released_signal': return `Let this email from ${senderOf(signal)} into the inbox without allowing the sender.`
     case 'blocked': return `Rejected ${senderOf(signal)}; this and future email from them will be blocked.`
     case 'dismissed': return `Dismissed from quarantine without allowing ${senderOf(signal)}; the email is now hidden in Blocked.`
     case 'deleted': return 'Permanently deleted the blocked email.'
