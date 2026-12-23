@@ -617,6 +617,7 @@ export type ConditionOperator =
   | 'ends_with'
   | 'greater_than'
   | 'less_than'
+  | 'is_present'
 
 export interface ConditionLeaf {
   field: ConditionField

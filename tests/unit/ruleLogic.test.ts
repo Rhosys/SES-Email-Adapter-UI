@@ -480,16 +480,23 @@ describe('evalLogic', () => {
   })
 })
 
-// A presence check ("!!") has no operator of its own in the builder: it is read as `not_equals ""`
-// and saved back as a `!=` comparison, which also matches a signal that has no value at all.
 describe('builder round trip of a presence check', () => {
-  it('reads {"!!":{"var":"signal.subject"}} as not_equals ""', () => {
-    expect(parseLeaf({ '!!': { var: 'signal.subject' } })).toEqual({ field: 'signal.subject', operator: 'not_equals', value: '' })
+  it('reads {"!!":{"var":"signal.subject"}} as is_present', () => {
+    expect(parseLeaf({ '!!': { var: 'signal.subject' } })).toEqual({ field: 'signal.subject', operator: 'is_present', value: '' })
   })
 
-  it('saves it back as {"!=":[var, ""]}, which matches a signal without the field', () => {
+  it('reads the array form {"!!":[{"var":…}]} as is_present', () => {
+    expect(parseLeaf({ '!!': [{ var: 'signal.subject' }] })).toEqual({ field: 'signal.subject', operator: 'is_present', value: '' })
+  })
+
+  it('saves it back unchanged as {"!!":{"var":…}}, which does not match a signal without the field', () => {
     const saved = serializeCondition(logicToGroups('{"!!":{"var":"signal.subject"}}'))
-    expect(saved).toBe('{"!=":[{"var":"signal.subject"},""]}')
-    expect(evalLogic(JSON.parse(saved), { signal: {} })).toBe(true)
+    expect(saved).toBe('{"!!":{"var":"signal.subject"}}')
+    expect(evalLogic(JSON.parse(saved), { signal: {} })).toBe(false)
+    expect(evalLogic(JSON.parse(saved), { signal: { subject: 'hi' } })).toBe(true)
+  })
+
+  it('keeps not_equals "" as a != comparison', () => {
+    expect(leafToLogic({ field: 'signal.subject', operator: 'not_equals', value: '' })).toEqual({ '!=': [{ var: 'signal.subject' }, ''] })
   })
 })

@@ -26,6 +26,7 @@ import {
   logicToGroups,
   OPERATORS,
   serializeCondition,
+  VALUELESS_OPERATORS,
 } from '@/lib/ruleLogic'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import ActionBadge from '@/components/ActionBadge.vue'
@@ -126,6 +127,7 @@ function leafToJs(leaf: ConditionLeaf): string {
     case 'ends_with': return `${fieldPath}.endsWith(${val})`
     case 'greater_than': return `${fieldPath} > ${leaf.value}`
     case 'less_than': return `${fieldPath} < ${leaf.value}`
+    case 'is_present': return `!!${fieldPath}`
   }
 }
 
@@ -142,9 +144,13 @@ function visualToJs(grps: ConditionGroup[]): string {
   return `return ${expr};`
 }
 
+function isConditionComplete(leaf: ConditionLeaf): boolean {
+  return VALUELESS_OPERATORS.includes(leaf.operator) || leaf.value.trim().length > 0
+}
+
 watch(conditionType, (newType, oldType) => {
   if (newType === 'js' && oldType === 'json_logic') {
-    const hasContent = groups.value.some((g) => g.conditions.some((c) => c.value.trim()))
+    const hasContent = groups.value.some((g) => g.conditions.some(isConditionComplete))
     if (hasContent && !jsCondition.value.trim()) {
       jsCondition.value = visualToJs(groups.value)
     }
@@ -255,7 +261,7 @@ const canSave = computed(
   () =>
     name.value.trim().length > 0 &&
     actions.value.length > 0 &&
-    (conditionType.value === 'js' || groups.value.every((g) => g.conditions.every((c) => c.value.trim().length > 0))),
+    (conditionType.value === 'js' || groups.value.every((g) => g.conditions.every(isConditionComplete))),
 )
 
 async function save() {
@@ -560,8 +566,10 @@ watch(signalAction, (val) => {
                   </option>
                 </select>
 
+                <span v-if="VALUELESS_OPERATORS.includes(cond.operator)" class="min-w-0 flex-1" />
+
                 <select
-                  v-if="BOOLEAN_FIELDS.includes(cond.field)"
+                  v-else-if="BOOLEAN_FIELDS.includes(cond.field)"
                   :value="cond.value || 'true'"
                   :aria-label="`Condition ${ci + 1} value`"
                   class="min-w-0 flex-1 rounded border border-ctp-surface1 bg-ctp-base px-2 py-1.5 text-xs text-ctp-text focus:border-ctp-mauve focus:outline-none"

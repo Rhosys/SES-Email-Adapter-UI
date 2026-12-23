@@ -266,6 +266,24 @@ describe('RuleEditorView — edit existing rule', () => {
     const valueInput = wrapper.find('input[placeholder="value"]').element as HTMLInputElement
     expect(valueInput.value).toBe('spam@evil.com')
   })
+
+  it('shows a presence check as "has a value" with no value input, and saves it unchanged', async () => {
+    const condition = '{"!!":{"var":"signal.subject"}}'
+    vi.mocked(api.listRules).mockResolvedValue(ok([mockRule({ condition })]))
+    vi.mocked(api.updateRule).mockResolvedValue(ok(mockRule({ condition })))
+    const wrapper = await mountEditor('/rules/rule_1')
+
+    const operator = wrapper.find('select[aria-label="Condition 1 operator"]').element as HTMLSelectElement
+    expect(operator.value).toBe('is_present')
+    expect(operator.selectedOptions[0]?.text.trim()).toBe('has a value')
+    expect(wrapper.find('[aria-label="Condition 1 value"]').exists()).toBe(false)
+
+    const saveBtn = wrapper.findAll('button').find((b) => b.text() === 'Save changes')
+    await saveBtn!.trigger('click')
+    await flushPromises()
+
+    expect(api.updateRule).toHaveBeenCalledWith('acc_1', 'rule_1', expect.objectContaining({ condition }))
+  })
 })
 
 describe('RuleEditorView — assign_label action', () => {

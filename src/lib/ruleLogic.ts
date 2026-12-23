@@ -31,7 +31,10 @@ export const OPERATORS: { value: ConditionOperator; label: string }[] = [
   { value: 'ends_with', label: 'ends with' },
   { value: 'greater_than', label: '>' },
   { value: 'less_than', label: '<' },
+  { value: 'is_present', label: 'has a value' },
 ]
+
+export const VALUELESS_OPERATORS: ConditionOperator[] = ['is_present']
 
 // ─── Serialization ────────────────────────────────────────────────────────────
 
@@ -63,6 +66,8 @@ export function leafToLogic(leaf: ConditionLeaf): unknown {
       return { '>': [varRef, Number(leaf.value)] }
     case 'less_than':
       return { '<': [varRef, Number(leaf.value)] }
+    case 'is_present':
+      return { '!!': varRef }
   }
 }
 
@@ -179,7 +184,7 @@ export function parseLeaf(node: unknown): ConditionLeaf | null {
   if ('!!' in obj) {
     const inner = Array.isArray(obj['!!']) ? obj['!!'][0] : obj['!!']
     const field = extractVar(inner)
-    if (field) return { field, operator: 'not_equals', value: '' }
+    if (field) return { field, operator: 'is_present', value: '' }
   }
   return null
 }
