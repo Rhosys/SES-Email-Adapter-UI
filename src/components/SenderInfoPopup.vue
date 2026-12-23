@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '@/lib/api'
 import { useToast } from '@/composables/useToast'
+import { useAccountStore } from '@/stores/account'
 import type { AliasSender, SenderPolicy, UnknownSenderPolicy } from '@/types/server'
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
 }>()
 
 const { notify } = useToast()
+const accountStore = useAccountStore()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -34,6 +36,13 @@ const aliasPolicyOptions: { value: UnknownSenderPolicy; label: string }[] = [
   { value: 'block_reject', label: 'Block (reject)' },
   { value: 'report_violation', label: 'Report violation' },
 ]
+
+// Account-wide default — shown for context only; it's changed in Settings.
+const accountPolicyLabel = computed(() => {
+  const account = accountStore.accounts.find((a) => a.accountId === props.accountId) ?? accountStore.account
+  const policy = account?.filtering?.defaultUnknownSenderPolicy
+  return policy ? (aliasPolicyOptions.find((o) => o.value === policy)?.label ?? policy) : '—'
+})
 
 onMounted(async () => {
   const [sendersRes, aliasesRes] = await Promise.all([
@@ -117,6 +126,13 @@ async function updateAliasPolicy(policy: UnknownSenderPolicy) {
         >
           <option v-for="opt in aliasPolicyOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </select>
+      </div>
+
+      <!-- Account default policy (read-only) -->
+      <div class="mt-3 border-t border-ctp-surface0 pt-3" data-testid="account-policy">
+        <p class="mb-1 text-xs text-ctp-subtext0">Account default policy</p>
+        <p class="text-sm text-ctp-text">{{ accountPolicyLabel }}</p>
+        <p class="mt-1 text-xs text-ctp-overlay1">Change in Settings</p>
       </div>
     </template>
   </div>

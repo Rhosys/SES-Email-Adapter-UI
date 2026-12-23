@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, computed, ref, nextTick, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
-import { useThreadDetailQuery, useArchiveThread, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread } from '@/composables/useThreadQueries'
+import { useThreadDetailQuery, useArchiveThread, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { useSignalListQuery, useCreateDraft as useCreateDraftMutation } from '@/composables/useSignalQueries'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
@@ -18,6 +18,7 @@ import { useThreadResourcesQuery } from '@/composables/useResourceQueries'
 import { visibleLabels, findLabelMeta } from '@/lib/labels'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { api } from '@/lib/api'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import UnsubscribePanel from '@/components/panels/UnsubscribePanel.vue'
 import ThreadResources from '@/components/ThreadResources.vue'
@@ -29,7 +30,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import CopyMenuItem from '@/components/CopyMenuItem.vue'
 import OverflowMenu from '@/components/ui/OverflowMenu.vue'
 import SnoozeMenu from '@/components/SnoozeMenu.vue'
-import SenderInfoPopup from '@/components/SenderInfoPopup.vue'
+import MessageAddressHeader from '@/components/MessageAddressHeader.vue'
+import { workflowLabel } from '@/lib/workflow-label'
 
 const route = useRoute()
 const router = useRouter()
@@ -39,8 +41,6 @@ const { showUndo, notify } = useToast()
 const { hideWithDefer } = useDeferredHide()
 const { dialogOpen, dialogOptions, confirm: confirmAction, onConfirm, onCancel } = useConfirmDialog()
 
-const showSenderPopup = ref(false)
-const senderPopupRef = ref<HTMLElement | null>(null)
 const updating = ref(false)
 
 const archiveMutation = useArchiveThread()
@@ -49,18 +49,13 @@ const deleteMutation = useDeleteThread()
 const labelMutation = useLabelThread()
 const snoozeMutation = useSnoozeThread()
 const unsubscribeMutation = useUnsubscribeThread()
+const setSavedMutation = useSetThreadSaved()
 
 const threadId = computed(() => route.params.id as string)
 
 // Signals from TanStack Query
 const { query: signalQuery, signals: signalItems, hasMore, latestSignal } = useSignalListQuery(() => threadId.value)
 const createDraftMutation = useCreateDraftMutation()
-
-function handleSenderPopupClickOutside(e: MouseEvent) {
-  if (senderPopupRef.value && !senderPopupRef.value.contains(e.target as Node)) {
-    showSenderPopup.value = false
-  }
-}
 
 // Thread detail from TanStack Query
 const { thread: threadFromQuery, isLoading: threadIsLoading, error: threadError } = useThreadDetailQuery(() => threadId.value)
@@ -87,8 +82,10 @@ const { resources: threadResources } = useThreadResourcesQuery(() => threadId.va
 const workflowGroups = computed(() => {
   const groups = aggregateWorkflowPanels(dedupedSignals.value)
   const resources = threadResources.value
-  if (resources.length === 0) return groups
-  return groups
+  // Reply-needed is shown as a badge in the header; the conversation panel has no content of its own.
+  const shown = groups.filter((group) => group.workflow !== 'conversation')
+  if (resources.length === 0) return shown
+  return shown
     .map((group) => ({
       ...group,
       entries: group.entries.filter((entry) => !workflowMatchesResource(group.workflow, entry, resources)),
@@ -108,7 +105,7 @@ const senderDomain = computed(() => {
 })
 
 const availableUntil = computed(() => {
-  if (!thread.value?.retentionDuration) return null
+  if (thread.value?.saved || !thread.value?.retentionDuration) return null
   return retentionExpiresAt(thread.value.createdAt, thread.value.retentionDuration)
 })
 
@@ -198,13 +195,11 @@ watch(() => signalQuery.error.value, (err, prevErr) => {
 })
 
 onMounted(() => {
-  document.addEventListener('click', handleSenderPopupClickOutside)
   nextTick().then(() => observeSignals())
 })
 
 onUnmounted(() => {
   observer?.disconnect()
-  document.removeEventListener('click', handleSenderPopupClickOutside)
 })
 
 function onDraftDiscard() {
@@ -277,7 +272,28 @@ const hasUnsubscribe = computed(() =>
   signalItems.value.some((s) => isInboundEmailSignal(s) && s.data.unsubscribe),
 )
 
-const canUnsubscribe = computed(() => hasUnsubscribe.value && thread.value?.status === 'active')
+const canUnsubscribe = computed(() => hasUnsubscribe.value)
+
+function saveThreadPermanently() {
+  setSavedMutation.mutate(
+    { threadId: threadId.value, saved: true },
+    { onError: () => { notify('Could not save this thread — please try again.') } },
+  )
+}
+
+async function stopSavingThread() {
+  const confirmed = await confirmAction({
+    title: 'Stop saving this thread?',
+    message: 'This thread will no longer be saved permanently, and will be deleted automatically when its retention period expires.',
+    confirmLabel: 'Stop saving',
+    confirmVariant: 'danger',
+  })
+  if (!confirmed) return
+  setSavedMutation.mutate(
+    { threadId: threadId.value, saved: false },
+    { onError: () => { notify('Could not update this thread — please try again.') } },
+  )
+}
 
 async function deleteThread() {
   const confirmed = await confirmAction({
@@ -336,16 +352,18 @@ async function loadMore() {
 const primaryBadgeLabel = computed(() => {
   if (!thread.value) return ''
   if (thread.value.status === 'deleted') return 'Deleted'
-  const latest = latestSignal.value
-  if (latest && isInboundEmailSignal(latest) && latest.data.workflow === 'conversation' && latest.data.workflowData && 'requiresReply' in latest.data.workflowData && latest.data.workflowData.requiresReply) return 'Reply Needed'
   if (thread.value.status === 'archived') return 'Archived'
   return 'Active'
+})
+
+const replyNeeded = computed(() => {
+  const latest = latestSignal.value
+  return !!latest && isInboundEmailSignal(latest) && latest.data.workflow === 'conversation' && !!latest.data.workflowData && 'requiresReply' in latest.data.workflowData && !!latest.data.workflowData.requiresReply
 })
 
 const primaryBadgeClass = computed(() => {
   switch (primaryBadgeLabel.value) {
     case 'Deleted': return 'bg-ctp-red/20 text-ctp-red'
-    case 'Reply Needed': return 'bg-ctp-peach/20 text-ctp-peach'
     case 'Archived': return 'bg-ctp-surface1 text-ctp-subtext0'
     default: return 'bg-ctp-green/20 text-ctp-green'
   }
@@ -503,11 +521,21 @@ async function removeLabel(label: string) {
         <OverflowMenu
           v-if="thread.status !== 'deleted'"
           label="More actions"
-          menu-width-class="w-44"
+          menu-width-class="w-56"
           sheet-title="Thread actions"
           trigger-class="flex h-8 w-8 items-center justify-center rounded border border-ctp-surface1 text-ctp-subtext1 hover:border-ctp-overlay0 hover:text-ctp-text"
         >
           <CopyMenuItem class="px-3" :value="threadId" label="Thread ID" />
+          <button
+            v-if="!thread.saved"
+            type="button"
+            role="menuitem"
+            class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-ctp-subtext1 hover:bg-ctp-surface0 hover:text-ctp-text"
+            @click="saveThreadPermanently()"
+          >
+            <span aria-hidden="true">📌</span>
+            Save thread permanently
+          </button>
           <button
             v-if="senderDomain && thread.recipientAddress"
             type="button"
@@ -573,41 +601,39 @@ async function removeLabel(label: string) {
       <!-- Thread header -->
       <div class="mb-6">
         <!-- Line 1: Primary badge + Summary (multiline allowed) -->
+        <!-- Mobile: full-width narrow alert bar -->
+        <div
+          class="-mx-4 mb-3 border-y border-ctp-surface0 px-4 py-1.5 text-xs font-medium sm:hidden"
+          :class="primaryBadgeClass"
+          data-testid="primary-status-bar"
+        >{{ primaryBadgeLabel }}</div>
         <div class="flex items-start gap-2">
-          <span class="mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-xs font-medium" :class="primaryBadgeClass">{{ primaryBadgeLabel }}</span>
+          <span class="mt-0.5 hidden shrink-0 rounded-full px-2 py-0.5 text-xs font-medium sm:inline" :class="primaryBadgeClass">{{ primaryBadgeLabel }}</span>
           <h1 class="text-lg font-semibold text-ctp-text">{{ thread.summary }}</h1>
         </div>
         <!-- Line 2: From / Alias -->
-        <div class="mt-1 flex flex-wrap items-center gap-3 text-sm text-ctp-subtext1">
-          <span v-if="thread.sender.address" ref="senderPopupRef" class="relative">
-            <span class="text-ctp-overlay1">From:</span>
-            <span v-if="thread.sender.name" class="font-medium text-ctp-text">{{ thread.sender.name }}</span>
-            <button
-              type="button"
-              class="ml-1 cursor-pointer hover:text-ctp-mauve hover:underline"
-              @click="showSenderPopup = !showSenderPopup"
-            >{{ thread.sender.name ? `<${thread.sender.address}>` : thread.sender.address }}</button>
-            <div v-if="showSenderPopup && accountStore.accountId" class="absolute left-0 top-full z-20 mt-1">
-              <SenderInfoPopup
-                :sender-address="thread.sender.address"
-                :alias-address="thread.recipientAddress!"
-                :account-id="accountStore.accountId"
-              />
-            </div>
-          </span>
-        </div>
-        <div v-if="thread.recipientAddress" class="mt-1 text-sm text-ctp-subtext1">
-          <span class="text-ctp-overlay1">Alias:</span> <span class="text-ctp-sapphire">{{ thread.recipientAddress }}</span>
-        </div>
+        <MessageAddressHeader
+          :sender-address="thread.sender.address"
+          :sender-name="thread.sender.name"
+          :alias-address="thread.recipientAddress"
+        />
         <!-- Line 4: Secondary badges (workflow, signal count, labels) -->
         <div class="mt-2 flex flex-wrap items-center gap-1.5">
-          <span
-            v-if="!thread.retentionDuration"
-            class="rounded-full bg-ctp-green/15 px-2 py-0.5 text-xs font-medium text-ctp-green"
+          <button
+            v-if="thread.saved"
+            type="button"
+            class="cursor-pointer rounded-full bg-ctp-green/15 px-2 py-0.5 text-xs font-medium text-ctp-green hover:bg-ctp-green/25"
+            title="Saved permanently — click to stop saving"
+            @click="stopSavingThread()"
           >
             📌 Saved
-          </span>
-          <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs capitalize text-ctp-subtext0">{{ thread.workflow }}</span>
+          </button>
+          <span
+            v-if="replyNeeded"
+            class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
+          >Reply needed</span>
+          <RecentlyUpdatedBadge :thread-id="threadId" />
+          <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
             v-if="dedupedSignals.length > 0"
             class="rounded-full px-2 py-0.5 text-xs font-medium"

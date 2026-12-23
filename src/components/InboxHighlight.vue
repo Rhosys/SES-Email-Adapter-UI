@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useThreadListQuery, useArchiveThread } from '@/composables/useThreadQueries'
+import { useThreads, useArchiveThread } from '@/composables/useThreadQueries'
 import { useSignalListQuery } from '@/composables/useSignalQueries'
 import { useClipboard } from '@/composables/useClipboard'
 import { isInboundEmailSignal } from '@/lib/signal-guards'
@@ -11,7 +11,7 @@ import WorkflowPanel from './WorkflowPanel.vue'
 
 const RECENCY_WINDOW_MS = 15 * 60 * 1000
 
-const { threads: sortedThreads } = useThreadListQuery(() => 'active')
+const sortedThreads = useThreads(() => 'active')
 const archiveMutation = useArchiveThread()
 const { copied, copy } = useClipboard()
 

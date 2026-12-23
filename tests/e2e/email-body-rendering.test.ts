@@ -126,3 +126,53 @@ test.describe('email body rendering — nested fixed-width container tables', ()
     ).toBe(false)
   })
 })
+
+// Builder pattern (Stripo / Meetup and similar): the top-level element is a
+// <div>, not a table; full-width `width="100%"` wrapper tables hold a 600px
+// card centered via align="center"; other containers cap themselves with
+// `width:100%; max-width:640px`. Shrinking the 100% wrappers to their content
+// left-aligned the card, and overriding the sender's max-width stretched the
+// capped container across wide screens.
+const BUILDER_EMAIL_HTML = `
+<div style="background-color:#F7F7F8;">
+  <table class="es-wrapper" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;">
+    <tr><td valign="top">
+      <table class="es-content" cellspacing="0" cellpadding="0" align="center" style="table-layout:fixed !important;width:100%;">
+        <tr><td align="center">
+          <table id="card" width="600" cellspacing="0" cellpadding="0" align="center" style="background:#fff">
+            <tr><td style="padding:30px">Willkommen bei Neurodivergent Zürich!</td></tr>
+          </table>
+        </td></tr>
+      </table>
+      <table id="capped" align="center" width="100%" style="border-collapse:separate; max-width: 640px; width: 100%;">
+        <tr><td>Capped container</td></tr>
+      </table>
+    </td></tr>
+  </table>
+</div>
+`
+
+test.describe('email body rendering — full-width wrapper tables with a centered card', () => {
+  test('never overflows the iframe horizontally', async ({ page }) => {
+    const frame = await renderEmail(page, BUILDER_EMAIL_HTML)
+    expect(await hasHorizontalOverflow(frame)).toBe(false)
+  })
+
+  test('card inside a width="100%" wrapper stays horizontally centered', async ({ page }) => {
+    const frame = await renderEmail(page, BUILDER_EMAIL_HTML)
+    const box = (await frame.locator('#card').boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(
+      Math.abs(box.x + box.width / 2 - viewport.width / 2),
+      'card must be centered, not left-aligned',
+    ).toBeLessThan(viewport.width * 0.05 + 5)
+  })
+
+  test("sender's max-width on a 100%-wide container is respected", async ({ page }) => {
+    const frame = await renderEmail(page, BUILDER_EMAIL_HTML)
+    const box = (await frame.locator('#capped').boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(box.width, 'container must not stretch past its own max-width').toBeLessThanOrEqual(641)
+    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(viewport.width * 0.05 + 5)
+  })
+})

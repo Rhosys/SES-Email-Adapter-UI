@@ -20,25 +20,4 @@ defineProps<{ data: ConversationData; compact?: boolean }>()
       Mute →
     </a>
   </div>
-
-  <!-- Full: detail view card -->
-  <div v-else class="rounded-lg border border-ctp-surface1 bg-ctp-mantle p-4">
-    <div class="flex flex-wrap items-center gap-3">
-      <span
-        v-if="data.requiresReply"
-        class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
-      >
-        Reply needed
-      </span>
-      <a
-        v-if="data.muteUrl"
-        :href="data.muteUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="text-xs text-ctp-blue hover:underline"
-      >
-        Mute thread →
-      </a>
-    </div>
-  </div>
 </template>

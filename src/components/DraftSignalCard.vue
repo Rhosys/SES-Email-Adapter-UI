@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
 import { marked } from 'marked'
 import { useAccountStore } from '@/stores/account'
 import { useSignalListQuery, useSignalStoreMutator } from '@/composables/useSignalQueries'
@@ -8,19 +9,24 @@ import { useDraftsStore } from '@/stores/drafts'
 import { useUserConfigStore } from '@/stores/userConfig'
 import { useSenderIdentitiesQuery } from '@/composables/useSenderIdentitiesQuery'
 import { api } from '@/lib/api'
+import { updateThreadCache } from '@/lib/threadCache'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
 import type { EmailAddress, Signal } from '@/types/server'
 import { isEmailSignal, isInboundEmailSignal, isOutboundEmailSignal } from '@/lib/signal-guards'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import { useRecentActionsStore } from '@/stores/recentActions'
 
 const props = defineProps<{ signal: Signal }>()
 const emit = defineEmits<{ discard: []; sent: [] }>()
 
 const accountStore = useAccountStore()
+const queryClient = useQueryClient()
 const { signals: threadSignals } = useSignalListQuery(() => props.signal.threadId ?? undefined)
 const { updateSignal } = useSignalStoreMutator()
 const draftsStore = useDraftsStore()
+const recentActions = useRecentActionsStore()
 const userConfigStore = useUserConfigStore()
 const senderIdentities = useSenderIdentitiesQuery()
 const router = useRouter()
@@ -300,8 +306,10 @@ async function persistDraft() {
     error.value = result.error.message
     return
   }
+  const changed = (Object.keys(pending) as Array<keyof typeof pending>).filter((k) => pending[k] !== persisted[k])
   persisted = pending
   if (props.signal.threadId) updateSignal(props.signal.threadId, result.value)
+  recentActions.record({ signalId: result.value.signalId, action: 'draft_edited', changedFields: changed })
 }
 
 async function sendAndArchive() {
@@ -324,7 +332,9 @@ async function sendAndArchive() {
       const result = await api.sendSignal(accountId, sigThreadId, signalId)
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
-        await api.patchThread(accountId, sigThreadId, { status: 'archived' })
+        const archived = await api.patchThread(accountId, sigThreadId, { status: 'archived' })
+        if (archived.isOk()) updateThreadCache(queryClient, accountId, [archived.value])
+        recentActions.record({ signalId: result.value.signalId, action: 'sent', archived: archived.isOk() })
       }
       sendState.value = 'idle'
       toastId.value = null
@@ -359,7 +369,9 @@ async function sendAndWait() {
       const result = await api.sendSignal(accountId, sigThreadId, signalId)
       if (result.isOk()) {
         updateSignal(sigThreadId, result.value)
-        await api.patchThread(accountId, sigThreadId, { followupAt })
+        const followed = await api.patchThread(accountId, sigThreadId, { followupAt })
+        if (followed.isOk()) updateThreadCache(queryClient, accountId, [followed.value])
+        recentActions.record({ signalId: result.value.signalId, action: 'sent', ...(followed.isOk() ? { followupAt } : {}) })
       }
       sendState.value = 'idle'
       toastId.value = null
@@ -385,6 +397,9 @@ async function discard() {
   if (result.isOk() || result.error.status === 404) {
     if (props.signal.threadId) draftsStore.removeDraft(props.signal.threadId, props.signal.signalId)
   }
+  if (result.isOk()) {
+    recentActions.record({ signalId: props.signal.signalId, action: 'draft_discarded', deletedTitle: subject.value || '(no subject)' })
+  }
   emit('discard')
 }
 </script>
@@ -400,6 +415,7 @@ async function discard() {
         <span class="shrink-0 rounded-full bg-ctp-mauve/20 px-2 py-0.5 text-xs text-ctp-mauve">
           Draft
         </span>
+        <RecentlyUpdatedBadge :signal-id="signal.signalId" />
         <span class="truncate text-sm text-ctp-subtext1">
           {{ subject || toInput || 'New draft' }}
         </span>

@@ -9,18 +9,16 @@ import SignalRenderer from '@/components/SignalRenderer.vue'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import ActionBadge from '@/components/ActionBadge.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
-import SenderInfoPopup from '@/components/SenderInfoPopup.vue'
-import { useAccountStore } from '@/stores/account'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import MessageAddressHeader from '@/components/MessageAddressHeader.vue'
 import { useToast } from '@/composables/useToast'
 
 const route = useRoute()
 const router = useRouter()
 const { rules: rulesList } = useRulesQuery()
-const accountStore = useAccountStore()
 const { notify } = useToast()
 
 const signalId = computed(() => route.params.id as string)
-const showSenderPopup = ref(false)
 
 // Query all quarantine signals (no filter — detail view needs access to all)
 const { quarantineVisible, quarantineHidden, visibleQuery, hiddenQuery } = useQuarantineQuery(() => ({
@@ -183,6 +181,7 @@ function onSignalReprocessed() {
       <div class="mb-6">
         <div class="flex items-center gap-2">
           <StatusBadge :status="signal.status" />
+          <RecentlyUpdatedBadge :signal-id="signal.signalId" :thread-id="signal.threadId" />
           <span v-if="isFetching && !isLoading" class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-ctp-blue/15 px-2 py-0.5 text-xs font-medium text-ctp-blue">
             <svg class="h-3 w-3 animate-spin" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="2" stroke-dasharray="28" stroke-dashoffset="8" stroke-linecap="round" />
@@ -191,29 +190,11 @@ function onSignalReprocessed() {
           </span>
           <h1 class="text-lg font-semibold text-ctp-text">{{ inboundData.subject || '(no subject)' }}</h1>
         </div>
-        <div class="mt-1 text-sm text-ctp-subtext1">
-          <span class="relative">
-            <span class="text-ctp-overlay1">From:</span>
-            <button
-              type="button"
-              class="cursor-pointer hover:text-ctp-mauve hover:underline"
-              @click="showSenderPopup = !showSenderPopup"
-            >
-              {{ inboundData.from.name || inboundData.from.address }}
-              <span v-if="inboundData.from.name" class="text-ctp-subtext0">&lt;{{ inboundData.from.address }}&gt;</span>
-            </button>
-            <div v-if="showSenderPopup && accountStore.accountId && inboundData.recipientAddress" class="absolute left-0 top-full z-20 mt-1">
-              <SenderInfoPopup
-                :sender-address="inboundData.from.address"
-                :alias-address="inboundData.recipientAddress"
-                :account-id="accountStore.accountId"
-              />
-            </div>
-          </span>
-        </div>
-        <div v-if="inboundData.recipientAddress" class="mt-1 text-sm text-ctp-subtext1">
-          <span class="text-ctp-overlay1">Alias:</span> <span class="text-ctp-sapphire">{{ inboundData.recipientAddress }}</span>
-        </div>
+        <MessageAddressHeader
+          :sender-address="inboundData.from.address"
+          :sender-name="inboundData.from.name"
+          :alias-address="inboundData.recipientAddress"
+        />
       </div>
 
       <!-- Matched rules -->

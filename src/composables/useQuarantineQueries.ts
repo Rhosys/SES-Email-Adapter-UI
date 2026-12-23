@@ -4,7 +4,8 @@ import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
-import { upsertThreadCache } from '@/lib/threadCache'
+import { updateThreadCache } from '@/lib/threadCache'
+import { useRecentActionsStore } from '@/stores/recentActions'
 import type { QuarantinedSignal } from '@/types/server'
 
 export interface QuarantineFilters {
@@ -60,9 +61,13 @@ export function useQuarantineQuery(filters: () => QuarantineFilters) {
 
 type QuarantineResponseResult = { thread?: { threadId: string }; signal?: unknown } & Record<string, unknown>
 
-function useQuarantineMutation(action: (accountId: string, signalId: string) => Promise<QuarantineResponseResult>) {
+function useQuarantineMutation(
+  action: (accountId: string, signalId: string) => Promise<QuarantineResponseResult>,
+  transition: 'released' | 'blocked' | 'dismissed',
+) {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
 
   return useMutation({
     mutationFn: async (signalId: string) => {
@@ -100,14 +105,15 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
     // fetch just that one thread and seed it into the relevant caches — no blanket refetch.
     // Best-effort only: callers (e.g. navigating to the thread on allow) key off the mutation
     // response itself, so a failure here must never reject the mutation.
-    onSuccess: (result) => {
+    onSuccess: (result, signalId) => {
+      recentActions.record({ signalId, action: transition })
       const accountId = accountStore.accountId!
       const threadId = result.thread?.threadId
       if (!threadId) return
       Promise.resolve()
         .then(() => api.getThread(accountId, threadId))
         .then((res) => {
-          if (res.isOk()) upsertThreadCache(queryClient, accountId, res.value)
+          if (res.isOk()) updateThreadCache(queryClient, accountId, [res.value])
         })
         .catch(() => { /* best-effort cache seed — the UI already has enough to proceed */ })
     },
@@ -117,23 +123,27 @@ function useQuarantineMutation(action: (accountId: string, signalId: string) => 
 export function useAllowQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'allow_sender')),
+    'released',
   )
 }
 
 export function useAllowOnlyThisQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'allow_signal')),
+    'released',
   )
 }
 
 export function useRejectQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'block_reject')),
+    'blocked',
   )
 }
 
 export function useDismissQuarantinedSignal() {
   return useQuarantineMutation(async (accountId, signalId) =>
     unwrap(await api.quarantineResponse(accountId, signalId, 'dismiss')),
+    'dismissed',
   )
 }

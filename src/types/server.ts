@@ -52,7 +52,10 @@ export type QuarantineStatus = 'quarantine_visible' | 'quarantine_hidden'
 
 export type SignalSource = 'system' | 'user'
 
-export type RetentionDuration = 'P1M' | 'P2M' | 'P3M' | 'P5M' | 'P6M' | 'P1Y' | 'P2Y' | 'P5Y' | 'P10Y' | 'P100Y' | 'Infinity'
+export type RetentionDuration =
+  | 'P1M' | 'P2M' | 'P3M' | 'P5M' | 'P6M' | 'P1Y' | 'P2Y' | 'P5Y' | 'P10Y' | 'P100Y' | 'Infinity'
+  // Unsaving a thread lengthens its retention to whole months so at least a month remains (e.g. 'P27M').
+  | `P${number}M` | `P${number}Y`
 
 export type UnknownSenderPolicy =
   | 'allow_all'
@@ -155,7 +158,10 @@ export interface Thread {
   deletedAt?: string
   createdAt: string
   updatedAt: string
+  // Absent while the thread is saved — a saved thread has no retention to speak of.
   retentionDuration?: RetentionDuration
+  // Pinned permanently: neither the thread nor any signal under it expires.
+  saved?: boolean
   urgency?: ThreadUrgency
   followupAt?: string
   // Denormalised from latest inbound signal
@@ -163,6 +169,12 @@ export interface Thread {
   recipientAddress?: string
   subject?: string
 }
+
+/**
+ * A thread as returned by the thread list endpoint. Named separately from `Thread` (the
+ * single-thread GET) because the two responses are not guaranteed to carry the same fields.
+ */
+export type ThreadListItem = Thread
 
 // ─── Signal (Discriminated Union) ─────────────────────────────────────────────
 
@@ -213,6 +225,11 @@ export interface SignalAction {
   text: string | null
 }
 
+export interface BodyHeightEstimate {
+  width: number
+  height: number
+}
+
 export interface InboundEmailSignalData {
   receivedAt: string
   summary: string
@@ -223,6 +240,8 @@ export interface InboundEmailSignalData {
   replyTo?: EmailAddress
   subject: string
   body?: string
+  /** Estimated rendered height of `body` in CSS px at several frame widths (ascending) — a heuristic hint, not a measurement. */
+  bodyHeights?: BodyHeightEstimate[]
   attachments: Attachment[]
   /** Every header line of the email, by lowercased name, values in the order they appear (topmost first). */
   headers: Record<string, string[]>

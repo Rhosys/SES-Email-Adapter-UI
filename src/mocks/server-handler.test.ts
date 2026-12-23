@@ -35,4 +35,19 @@ describe('handleMockRequest — PATCH thread', () => {
     const res = await handleMockRequest('PATCH', '/accounts/acc_1/threads/thr_does_not_exist', { status: 'archived' })
     expect(res?.status).toBe(404)
   })
+
+  it('saving drops the retention and unsaving restores one, like the API', async () => {
+    const target = mockThreads.find((t) => t.threadId === 'thr_conv_1')!
+    target.retentionDuration = 'P1M'
+
+    const saved = await handleMockRequest('PATCH', `/accounts/acc_1/threads/${target.threadId}`, { saved: true })
+    const savedBody = saved!.body as typeof target
+    expect(savedBody.saved).toBe(true)
+    expect(savedBody.retentionDuration).toBeUndefined()
+
+    const unsaved = await handleMockRequest('PATCH', `/accounts/acc_1/threads/${target.threadId}`, { saved: false })
+    const unsavedBody = unsaved!.body as typeof target
+    expect(unsavedBody.saved).toBeUndefined()
+    expect(unsavedBody.retentionDuration).toBeDefined()
+  })
 })

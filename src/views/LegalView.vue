@@ -20,7 +20,8 @@ defineProps<{ page: 'terms' | 'privacy' }>()
         <h2 class="text-ctp-subtext1 font-semibold mt-6 mb-2">2. Data retention</h2>
         <p class="text-ctp-subtext0 text-sm">
           Processed signals are retained for the period configured in your account settings (default
-          90 days). You may reduce this at any time.
+          90 days). You may reduce this at any time. Threads you save are retained until you unsave
+          or delete them.
         </p>
         <h2 class="text-ctp-subtext1 font-semibold mt-6 mb-2">3. Liability</h2>
         <p class="text-ctp-subtext0 text-sm">

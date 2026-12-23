@@ -39,20 +39,46 @@
 // over max-width when the two conflict, so without this reset that wrapper
 // forces horizontal overflow on any viewport narrower than the sender's
 // desktop layout.
+//
+// Two exceptions keep builder-style layouts (Stripo, Meetup, …) intact:
+// - Tables the sender declared 100% wide (width="100%" or an inline
+//   width:100%) keep that width. They are full-bleed wrappers whose
+//   align="center" cells center a fixed-width card; shrinking them to their
+//   content left-aligned the card on wide screens.
+// - Tables are exempt from the universal max-width: 100% !important, so a
+//   sender's inline `width:100%; max-width:640px` cap still applies instead
+//   of stretching across the whole viewport. Tables keep a non-important
+//   max-width: 100% (inline styles win over it) and width: auto for
+//   containment.
+//
+// Everything above describes the narrow-viewport containment, which is now
+// scoped to `@media (max-width: 700px)` (the media query is evaluated against
+// the iframe's own width). Wider frames render the sender's layout as-is.
 export function wrapEmailHtml(rawHtml: string): string {
   const markup = `<base target="_blank"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
     html, body { overflow-x: hidden !important; }
-    body { display: flex !important; flex-direction: column !important; margin: 0 !important; padding: 1rem !important; }
-    body > table, body > center { align-self: center !important; }
-    * { max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; }
-    img, video, svg { height: auto !important; }
-    table { width: auto !important; max-width: 100% !important; }
+    body { margin: 0 !important; padding: 1rem !important; }
+    img, video, svg { max-width: 100% !important; height: auto !important; }
     body, p, span, div, td, th, a, li {
       word-wrap: break-word !important;
       overflow-wrap: break-word !important;
       word-break: break-word !important;
     }
     pre { white-space: pre-wrap !important; }
+    /* Containment is only needed when the frame is narrower than a typical
+       fixed-width email layout. On wider frames the sender's own layout
+       (max-width caps, pixel-width tables, margin: 0 auto centering) is left
+       untouched; forcing these rules there left-aligned and stretched layouts
+       that rely on a capped, centered column. */
+    @media (max-width: 700px) {
+      body { display: flex !important; flex-direction: column !important; }
+      body > table, body > center { align-self: center !important; }
+      * { min-width: 0 !important; box-sizing: border-box !important; }
+      *:not(table) { max-width: 100% !important; }
+      table { width: auto !important; max-width: 100%; }
+      table[width="100%"], table[style^="width:100%"], table[style^="width: 100%"],
+      table[style*=";width:100%"], table[style*="; width:100%"], table[style*="; width: 100%"] { width: 100% !important; }
+    }
   </style>`
 
   const headMatch = /<head[^>]*>/i.exec(rawHtml)

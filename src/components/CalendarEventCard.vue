@@ -4,6 +4,8 @@ import type { CalendarEventSignal } from '@/types/server'
 import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
+import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
+import { useRecentActionsStore } from '@/stores/recentActions'
 
 type RsvpResponse = 'accepted' | 'declined' | 'tentative'
 
@@ -14,6 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const accountStore = useAccountStore()
+const recentActions = useRecentActionsStore()
 const error = ref<string | null>(null)
 // Seed from the server-reported prior RSVP (recorded via the dashboard OR a native calendar
 // reply), so a prior response shows on load — not only after a local click this session.
@@ -53,6 +56,7 @@ function rsvpAction(response: RsvpResponse) {
     error.value = null
     const result = await api.rsvpSignal(accountStore.accountId, props.signal.threadId!, props.signal.signalId, response)
     if (result.isOk()) {
+      recentActions.record({ signalId: props.signal.signalId, action: 'rsvp', response })
       rsvpStatus.value = response
       showChangeRsvpMenu.value = false
     } else {
@@ -87,6 +91,7 @@ function proposeAlternativeTime() {
       >
         Cancelled
       </span>
+      <RecentlyUpdatedBadge :signal-id="signal.signalId" />
     </div>
 
     <div class="mb-3 space-y-1 text-sm text-ctp-subtext1">

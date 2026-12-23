@@ -9,6 +9,7 @@ import type {
   AliasSender,
   SenderPolicy,
   Thread,
+  ThreadListItem,
   ThreadStatus,
   AmbiguousDateFormat,
   AuditEvent,
@@ -97,6 +98,7 @@ export interface PatchThreadBody {
   status?: ThreadStatus
   labels?: string[]
   followupAt?: string
+  saved?: boolean
 }
 
 export interface QuarantineSignalListParams {
@@ -109,7 +111,7 @@ export interface QuarantineSignalListParams {
 
 // Wire shapes returned by the backend list endpoints.
 interface ThreadListWire {
-  threads: Thread[]
+  threads: ThreadListItem[]
   pagination: Pagination
 }
 

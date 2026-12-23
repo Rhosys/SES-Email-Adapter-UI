@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/vue-query'
 import { useDraftsStore } from '@/stores/drafts'
 import { useAccountStore } from '@/stores/account'
 import { queryKeys } from '@/lib/queryKeys'
+import { updateThreadCache } from '@/lib/threadCache'
 import type { Signal, Thread, Account } from '@/types/server'
 
 vi.mock('@/lib/api', async (importOriginal) => {
@@ -92,11 +93,8 @@ describe('draftsStore', () => {
       ok({ signals: [mockDraft({ signalId: 'd1' })], pagination: { cursor: null } }),
     )
 
-    // Seed the threads query cache so activeThreadIds computed works
-    testQueryClient.setQueryData(
-      queryKeys.threads.list('acc_1', 'active'),
-      { pages: [{ threads: [mockThread({ threadId: 'thread_1' })], pagination: { cursor: null } }], pageParams: [undefined] },
-    )
+    // Seed the thread map so activeThreadIds computed works
+    updateThreadCache(testQueryClient, 'acc_1', [mockThread({ threadId: 'thread_1' })])
 
     const store = useDraftsStore()
     await store.refreshTopThreads()
@@ -107,11 +105,8 @@ describe('draftsStore', () => {
   })
 
   it('excludes draft signals belonging to non-active threads', async () => {
-    // Seed the TanStack Query cache with active threads only
-    testQueryClient.setQueryData(
-      ['threads', 'acc_1', { status: 'active' }],
-      { pages: [{ threads: [mockThread({ threadId: 'thread_active', status: 'active' })], pagination: { cursor: null } }], pageParams: [undefined] },
-    )
+    // Seed the thread map with active threads only
+    updateThreadCache(testQueryClient, 'acc_1', [mockThread({ threadId: 'thread_active', status: 'active' })])
 
     // Seed signal caches for both threads
     testQueryClient.setQueryData(
@@ -138,11 +133,8 @@ describe('draftsStore', () => {
       }),
     )
 
-    // Seed the threads query cache so activeThreadIds computed works
-    testQueryClient.setQueryData(
-      queryKeys.threads.list('acc_1', 'active'),
-      { pages: [{ threads: [mockThread({ threadId: 'thread_1' })], pagination: { cursor: null } }], pageParams: [undefined] },
-    )
+    // Seed the thread map so activeThreadIds computed works
+    updateThreadCache(testQueryClient, 'acc_1', [mockThread({ threadId: 'thread_1' })])
 
     const store = useDraftsStore()
     await store.refreshTopThreads()
