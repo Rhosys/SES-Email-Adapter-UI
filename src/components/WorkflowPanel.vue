@@ -32,12 +32,14 @@ const props = withDefaults(defineProps<{
   actions?: SignalAction[]
   compact?: boolean
   unsubscribeAction?: () => Promise<unknown>
+  muteUrl?: string
 }>(), {
   signal: undefined,
   workflowGroup: undefined,
   actions: () => [],
   compact: false,
   unsubscribeAction: undefined,
+  muteUrl: undefined,
 })
 
 const inboundData = computed(() => props.signal && isInboundEmailSignal(props.signal) ? props.signal.data : null)
@@ -93,8 +95,8 @@ const visibleEntries = computed((): { entry: WorkflowData; idx: number }[] => {
   return workflow === 'content' ? visible.slice(0, 1) : visible
 })
 
-const showUnsubscribeFooter = computed(() =>
-  !!props.unsubscribeAction && !props.compact && visibleEntries.value.length > 0,
+const showFooter = computed(() =>
+  (!!props.unsubscribeAction || !!props.muteUrl) && !props.compact && visibleEntries.value.length > 0,
 )
 </script>
 
@@ -116,22 +118,32 @@ const showUnsubscribeFooter = computed(() =>
         <EventsPanel v-else-if="resolvedGroup!.workflow === 'events'" :data="narrowWorkflowData('events', entry)" :compact="compact" />
         <TestPanel v-else-if="resolvedGroup!.workflow === 'test'" :data="narrowWorkflowData('test', entry)" :compact="compact" />
       </template>
-      <div v-if="showUnsubscribeFooter" class="flex items-center justify-between gap-3">
+      <div v-if="showFooter" class="flex flex-wrap items-center justify-between gap-3">
         <span class="text-xs text-ctp-subtext0">Don't want emails like this?</span>
-        <AsyncButton
-          :action="unsubscribeAction!"
-          class="flex h-7 items-center gap-1.5 rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 hover:border-ctp-peach hover:text-ctp-peach"
-        >
-          <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 1a7 7 0 100 14A7 7 0 008 1zM4.5 7.5h7v1h-7v-1z"/>
-          </svg>
-          Unsubscribe
-        </AsyncButton>
+        <div class="flex shrink-0 items-center gap-2">
+          <a
+            v-if="muteUrl"
+            :href="muteUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex h-7 items-center rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 no-underline hover:border-ctp-peach hover:text-ctp-peach"
+          >Mute thread</a>
+          <AsyncButton
+            v-if="unsubscribeAction"
+            :action="unsubscribeAction"
+            class="flex h-7 items-center gap-1.5 rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 hover:border-ctp-peach hover:text-ctp-peach"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d="M8 1a7 7 0 100 14A7 7 0 008 1zM4.5 7.5h7v1h-7v-1z"/>
+            </svg>
+            Unsubscribe
+          </AsyncButton>
+        </div>
       </div>
     </div>
     <template v-else>
-      <!-- When unsubscribe is attached, wrap in a container so it lives inside the same visual boundary -->
-      <div v-if="showUnsubscribeFooter" class="space-y-2 rounded-md border border-ctp-surface0 bg-ctp-base p-3">
+      <!-- When unsubscribe or mute is attached, wrap in a container so it lives inside the same visual boundary -->
+      <div v-if="showFooter" class="space-y-2 rounded-md border border-ctp-surface0 bg-ctp-base p-3">
         <AuthPanel v-if="resolvedGroup!.workflow === 'auth'" :data="narrowWorkflowData('auth', visibleEntries[0].entry)" :actions="entryActions" :received-at="receivedAt" :compact="compact" />
         <ConversationPanel v-else-if="resolvedGroup!.workflow === 'conversation'" :data="narrowWorkflowData('conversation', visibleEntries[0].entry)" :compact="compact" />
         <CrmPanel v-else-if="resolvedGroup!.workflow === 'crm'" :data="narrowWorkflowData('crm', visibleEntries[0].entry)" :compact="compact" />
@@ -145,20 +157,30 @@ const showUnsubscribeFooter = computed(() =>
         <SupportPanel v-else-if="resolvedGroup!.workflow === 'support'" :data="narrowWorkflowData('support', visibleEntries[0].entry)" :compact="compact" />
         <EventsPanel v-else-if="resolvedGroup!.workflow === 'events'" :data="narrowWorkflowData('events', visibleEntries[0].entry)" :compact="compact" />
         <TestPanel v-else-if="resolvedGroup!.workflow === 'test'" :data="narrowWorkflowData('test', visibleEntries[0].entry)" :compact="compact" />
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
           <span class="text-xs text-ctp-subtext0">Don't want emails like this?</span>
-          <AsyncButton
-            :action="unsubscribeAction!"
-            class="flex h-7 items-center gap-1.5 rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 hover:border-ctp-peach hover:text-ctp-peach"
-          >
-            <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-              <path d="M8 1a7 7 0 100 14A7 7 0 008 1zM4.5 7.5h7v1h-7v-1z"/>
-            </svg>
-            Unsubscribe
-          </AsyncButton>
+          <div class="flex shrink-0 items-center gap-2">
+            <a
+              v-if="muteUrl"
+              :href="muteUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex h-7 items-center rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 no-underline hover:border-ctp-peach hover:text-ctp-peach"
+            >Mute thread</a>
+            <AsyncButton
+              v-if="unsubscribeAction"
+              :action="unsubscribeAction"
+              class="flex h-7 items-center gap-1.5 rounded border border-ctp-surface1 px-2.5 text-xs text-ctp-subtext1 hover:border-ctp-peach hover:text-ctp-peach"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M8 1a7 7 0 100 14A7 7 0 008 1zM4.5 7.5h7v1h-7v-1z"/>
+              </svg>
+              Unsubscribe
+            </AsyncButton>
+          </div>
         </div>
       </div>
-      <!-- No unsubscribe — render panel without wrapper -->
+      <!-- No footer — render panel without wrapper -->
       <template v-else>
         <AuthPanel v-if="resolvedGroup!.workflow === 'auth'" :data="narrowWorkflowData('auth', visibleEntries[0].entry)" :actions="entryActions" :received-at="receivedAt" :compact="compact" />
         <ConversationPanel v-else-if="resolvedGroup!.workflow === 'conversation'" :data="narrowWorkflowData('conversation', visibleEntries[0].entry)" :compact="compact" />

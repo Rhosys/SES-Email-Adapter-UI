@@ -351,7 +351,7 @@ describe('ThreadDetailView — mute thread link', () => {
     return { ...base, data: { ...base.data, workflow: 'conversation', workflowData } } as Signal
   }
 
-  it('shows the mute link in the header when the latest conversation signal has a muteUrl', async () => {
+  it('shows the mute link when the latest conversation signal has a muteUrl', async () => {
     const signal = conversationSignal({ sentiment: 'neutral', requiresReply: true, muteUrl: 'https://lists.example.com/mute/123' })
     const wrapper = await mountView(makeThread(), [signal])
 
@@ -359,6 +359,27 @@ describe('ThreadDetailView — mute thread link', () => {
     expect(mute?.attributes('href')).toBe('https://lists.example.com/mute/123')
     expect(mute?.attributes('target')).toBe('_blank')
     expect(mute?.attributes('rel')).toBe('noopener noreferrer')
+  })
+
+  it('shows mute next to unsubscribe, not in the header', async () => {
+    const signal = mockUnsubscribableSignal('conversation', { sentiment: 'neutral', requiresReply: true, muteUrl: 'https://lists.example.com/mute/123' })
+    const wrapper = await mountView(makeThread(), [signal])
+
+    const mutes = wrapper.findAll('a').filter((a) => a.text().includes('Mute thread'))
+    expect(mutes).toHaveLength(1)
+    expect(mutes[0].element.parentElement?.textContent).toContain('Unsubscribe')
+  })
+
+  it('shows mute next to unsubscribe in the workflow panel when another workflow has one', async () => {
+    const older = mockUnsubscribableSignal('content', { contentType: 'newsletter', publisher: 'Acme Weekly' })
+    const base = conversationSignal({ sentiment: 'neutral', requiresReply: true, muteUrl: 'https://lists.example.com/mute/123' })
+    const latest = { ...base, signalId: 'sig_2', createdAt: '2099-01-02T12:00:00Z', data: { ...base.data, body: 'A different reply', receivedAt: '2099-01-02T12:00:00Z' } } as Signal
+    const wrapper = await mountView(makeThread(), [latest, older])
+
+    const mutes = wrapper.findAll('a').filter((a) => a.text().includes('Mute thread'))
+    expect(mutes).toHaveLength(1)
+    expect(mutes[0].element.parentElement?.textContent).toContain('Unsubscribe')
+    expect(wrapper.text()).toContain('Acme Weekly')
   })
 
   it('shows no mute link when the conversation signal has no muteUrl', async () => {
