@@ -51,7 +51,9 @@ export function formatResourceDate(dateStr: string): string {
   else if (key === dayKey(yesterday)) label = 'Yesterday'
   else if (key === dayKey(tomorrow)) label = 'Tomorrow'
   else {
-    const diffDays = Math.round((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+    // Whole calendar days, matching the wording above; rounding absorbs DST-length days.
+    const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const diffDays = Math.round((midnight(date) - midnight(now)) / (1000 * 60 * 60 * 24))
     if (diffDays > 0 && diffDays <= 7) label = `In ${diffDays} day${diffDays === 1 ? '' : 's'}`
   }
 

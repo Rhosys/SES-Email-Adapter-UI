@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
-import type { Signal, Workflow, AuthData, ConversationData, TestData } from '@/types/server'
+import type { Signal, Workflow, AuthData, ConversationData, NoticeData, TestData } from '@/types/server'
 
 function makeSignal(workflow: Workflow, workflowData?: unknown): Signal {
   return {
@@ -95,5 +95,39 @@ describe('WorkflowPanel', () => {
     })
     expect(wrapper.text()).toContain('TEST')
     expect(wrapper.text()).toContain('Sent by you')
+  })
+
+  describe('notice', () => {
+    const notice = (extra: Partial<NoticeData>): NoticeData => ({ noticeType: 'enforcement_action', provider: 'Meetup', ...extra })
+    const mountGroup = (entries: NoticeData[]) =>
+      mount(WorkflowPanel, { props: { workflowGroup: { workflow: 'notice', entries } } })
+    const count = (text: string, needle: string) => text.split(needle).length - 1
+
+    it('renders one card listing every distinct open deadline, each with its link', () => {
+      const wrapper = mountGroup([
+        notice({ requiresAction: true, actionDeadline: '2999-12-24', actionUrl: 'https://meetup.com/a' }),
+        notice({ requiresAction: true, actionDeadline: '2999-12-23', actionUrl: 'https://meetup.com/b' }),
+        notice({ requiresAction: true, actionDeadline: '2999-12-24', actionUrl: 'https://meetup.com/c' }),
+      ])
+      expect(count(wrapper.text(), 'Meetup')).toBe(1)
+      expect(wrapper.text()).toContain('Account action')
+      expect(count(wrapper.text(), 'Action required')).toBe(2)
+      expect(wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual(['https://meetup.com/a', 'https://meetup.com/b'])
+    })
+
+    it('prefers a notice still needing action over a newer passive one and drops elapsed deadlines', () => {
+      const wrapper = mountGroup([
+        notice({ noticeType: 'terms_update', effectiveDate: '2999-01-01' }),
+        notice({ requiresAction: true, actionDeadline: '2999-12-24' }),
+        notice({ requiresAction: true, actionDeadline: '2020-01-01' }),
+      ])
+      expect(wrapper.text()).toContain('Account action')
+      expect(wrapper.text()).not.toContain('Terms of service update')
+      expect(count(wrapper.text(), 'Action required')).toBe(1)
+    })
+
+    it('renders nothing when the notices only repeat the sender', () => {
+      expect(mountGroup([notice({}), notice({ noticeType: 'other' })]).html()).toBe('<!--v-if-->')
+    })
   })
 })

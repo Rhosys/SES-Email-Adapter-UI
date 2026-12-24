@@ -5,7 +5,14 @@ import { api, type ResourceListParams } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 import { unwrap } from '@/lib/queryFns'
 import { dayKey } from '@/lib/resourceDate'
+import { RESOURCE_WORKFLOWS } from '@/types/server'
 import type { Resource, ResourceStatus } from '@/types/server'
+
+// A resource whose workflow the UI has no element for is never shown, rather than
+// rendered as a row titled with a raw workflow id.
+function displayable(resources: Resource[] | undefined): Resource[] {
+  return (resources ?? []).filter((r) => (RESOURCE_WORKFLOWS as readonly string[]).includes(r.workflow))
+}
 
 /**
  * Fetches active resources (sidebar badge, inbox banner).
@@ -21,7 +28,7 @@ export function useActiveResourcesQuery() {
     enabled: computed(() => !!accountId.value),
   })
 
-  const resources = computed<Resource[]>(() => query.data.value?.resources ?? [])
+  const resources = computed<Resource[]>(() => displayable(query.data.value?.resources))
   const activeResources = computed(() => resources.value.filter((r) => r.status === 'active'))
   const hasResources = computed(() => activeResources.value.length > 0)
 
@@ -47,7 +54,7 @@ export function useAllResourcesQuery() {
     enabled: computed(() => !!accountId.value),
   })
 
-  const resources = computed<Resource[]>(() => query.data.value?.resources ?? [])
+  const resources = computed<Resource[]>(() => displayable(query.data.value?.resources))
 
   return { query, resources }
 }
@@ -67,7 +74,7 @@ export function useThreadResourcesQuery(threadId: () => string) {
     enabled: computed(() => !!accountId.value && !!threadId()),
   })
 
-  const resources = computed<Resource[]>(() => query.data.value?.resources ?? [])
+  const resources = computed<Resource[]>(() => displayable(query.data.value?.resources))
 
   return { query, resources }
 }

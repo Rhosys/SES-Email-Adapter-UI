@@ -891,7 +891,9 @@ export interface StatsResponse {
 
 export type ResourceStatus = 'active' | 'complete'
 
-export type ResourceWorkflow = 'package' | 'travel' | 'payments' | 'healthcare' | 'job' | 'events'
+export const RESOURCE_WORKFLOWS = ['package', 'travel', 'payments', 'healthcare', 'job', 'events'] as const
+
+export type ResourceWorkflow = (typeof RESOURCE_WORKFLOWS)[number]
 
 export interface ResourceAsset {
   type: 'qr_code' | 'barcode' | 'pkpass'
