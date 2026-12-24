@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { useQuarantineQuery, useAllowQuarantinedSignal, useRejectQuarantinedSignal, useDismissQuarantinedSignal } from '@/composables/useQuarantineQueries'
+import { useQuarantineQuery, useAllowQuarantinedSignal, useAllowOnlyThisQuarantinedSignal, useRejectQuarantinedSignal, useDismissQuarantinedSignal } from '@/composables/useQuarantineQueries'
 import { useRulesQuery } from '@/composables/useRulesQueries'
 import { isInboundEmailSignal } from '@/lib/signal-guards'
 import { conditionSummary } from '@/lib/rule-display'
@@ -40,13 +40,14 @@ const inboundData = computed(() => (signal.value && isInboundEmailSignal(signal.
 const matchedRules = computed(() => inboundData.value?.matchedRules ?? [])
 
 const allowMutation = useAllowQuarantinedSignal()
+const allowOnlyThisMutation = useAllowOnlyThisQuarantinedSignal()
 const rejectMutation = useRejectQuarantinedSignal()
 const dismissMutation = useDismissQuarantinedSignal()
 // Stays true from the moment an action starts until we've navigated away, covering the gap
 // between mutation success (signal drops out of the cache) and the redirect completing —
 // otherwise the "no longer in quarantine" message flashes during that gap.
 const actionInFlight = ref(false)
-const pending = computed(() => actionInFlight.value || allowMutation.isPending.value || rejectMutation.isPending.value || dismissMutation.isPending.value)
+const pending = computed(() => actionInFlight.value || allowMutation.isPending.value || allowOnlyThisMutation.isPending.value || rejectMutation.isPending.value || dismissMutation.isPending.value)
 
 const notFound = computed(() => !isLoading.value && !signal.value && !pending.value)
 
@@ -62,11 +63,13 @@ function ruleFor(ruleId: string) {
   return rulesList.value.find((r) => r.ruleId === ruleId)
 }
 
-async function allow() {
+const allow = () => allowWith(allowMutation, 'allow sender')
+const allowOnlyThis = () => allowWith(allowOnlyThisMutation, 'allow this email')
+async function allowWith(mutation: typeof allowMutation, actionName: string) {
   if (!signal.value) return
   actionInFlight.value = true
   try {
-    const result = await allowMutation.mutateAsync(signal.value.signalId)
+    const result = await mutation.mutateAsync(signal.value.signalId)
     // Approving a sender cascades on the backend to every other quarantined signal from that same
     // sender+alias. Refetch the quarantine lists before navigating so the queue reflects those
     // sibling removals — otherwise a stale list would still show them until the next natural fetch.
@@ -78,7 +81,7 @@ async function allow() {
     }
   } catch (e) {
     actionInFlight.value = false
-    reportActionError('allow sender', e)
+    reportActionError(actionName, e)
   }
 }
 
@@ -259,6 +262,13 @@ function onSignalReprocessed() {
           class="rounded bg-ctp-green/15 px-3 py-1.5 text-sm font-medium text-ctp-green hover:bg-ctp-green/25"
         >
           Allow Sender
+        </AsyncButton>
+        <AsyncButton
+          :action="allowOnlyThis"
+          :disabled="pending"
+          class="rounded bg-ctp-green/15 px-3 py-1.5 text-sm font-medium text-ctp-green hover:bg-ctp-green/25"
+        >
+          Allow This Email
         </AsyncButton>
         <AsyncButton
           :action="dismiss"

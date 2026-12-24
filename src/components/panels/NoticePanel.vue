@@ -20,7 +20,7 @@ const typeLabel: Record<NoticeData['noticeType'], string> = {
   account_notification: 'Account notification',
   security_awareness: 'Security awareness',
   bounce: 'Delivery failure',
-  enforcement_action: 'Account enforcement',
+  enforcement_action: 'Account action',
   other: 'Notice',
 }
 
@@ -91,6 +91,13 @@ const requiredActions = computed(() =>
         Take action
       </a>
     </div>
+
+    <p v-if="data.failedAddress" class="mt-1 text-xs text-ctp-subtext0">
+      Undeliverable to {{ data.failedAddress }}
+    </p>
+    <p v-if="data.bounceReason" class="mt-1 font-mono text-xs text-ctp-subtext0">
+      {{ data.bounceReason }}
+    </p>
 
     <div v-if="data.referenceNumber" class="mt-2">
       <code class="rounded bg-ctp-surface1 px-2 py-0.5 font-mono text-xs text-ctp-text">

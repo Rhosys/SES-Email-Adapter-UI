@@ -19,6 +19,8 @@ describe('isWorkflowEntryVisible', () => {
       ['requiresAction', { requiresAction: true }],
       ['effectiveDate', { effectiveDate: '2026-12-24' }],
       ['referenceNumber', { referenceNumber: 'R-1' }],
+      ['failedAddress', { failedAddress: 'x@example.com' }],
+      ['bounceReason', { bounceReason: '550 5.1.1' }],
       ['documentUrl', { documentUrl: 'https://example.com' }],
     ])('shows an entry carrying %s', (_field, extra) => {
       expect(isWorkflowEntryVisible('notice', { noticeType: 'other', provider: 'Meetup', ...extra })).toBe(true)

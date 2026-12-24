@@ -10,7 +10,6 @@ export function signalTitle(signal: Signal): string {
     case 'invalid_template_function': return `Template function error: ${signal.data.resourceName}`
     case 'auto_send_blocked': return `Outbound message blocked: ${signal.data.recipientAddress}`
     case 'domain_misconfiguration': return `Domain misconfiguration: ${signal.data.domain}`
-    case 'calendar_invite_invalid': return 'Invalid calendar invite'
     default: return 'Signal'
   }
 }

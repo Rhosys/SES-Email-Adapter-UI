@@ -42,7 +42,7 @@ export function isWorkflowEntryVisible(workflow: Workflow, entry: WorkflowData, 
   if (workflow === "notice") {
     // Provider and type alone only repeat the thread header.
     const notice = narrowWorkflowData("notice", entry)
-    return !!(notice.requiresAction || notice.effectiveDate || notice.referenceNumber || notice.documentUrl)
+    return !!(notice.requiresAction || notice.effectiveDate || notice.referenceNumber || notice.documentUrl || notice.failedAddress || notice.bounceReason)
   }
   return true
 }

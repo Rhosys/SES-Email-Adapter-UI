@@ -239,11 +239,11 @@ export const api = {
   listSignals(
     accountId: string,
     threadId: string,
-    params: { cursor?: string; limit?: number } = {},
+    params: { cursor?: string } = {},
   ): Promise<Result<SignalListWire, ApiError>> {
+    // The server sets the page size: calendar cards are collapsed within a page, so it serves the largest one.
     const qs = new URLSearchParams()
     if (params.cursor) qs.set('cursor', params.cursor)
-    if (params.limit) qs.set('limit', String(params.limit))
     const query = qs.toString()
     return request<SignalListWire>(
       `/accounts/${accountId}/threads/${threadId}/signals${query ? `?${query}` : ''}`,
@@ -285,7 +285,7 @@ export const api = {
   quarantineResponse(
     accountId: string,
     signalId: string,
-    status: 'active' | 'block_hidden' | 'block_reject' | 'dismiss',
+    status: 'allow_sender' | 'allow_signal' | 'block_hidden' | 'block_reject' | 'dismiss',
   ): Promise<Result<{ thread?: { threadId: string }; signal?: Signal } & Record<string, unknown>, ApiError>> {
     return request<{ thread?: { threadId: string }; signal?: Signal } & Record<string, unknown>>(`/accounts/${accountId}/signals/${signalId}/quarantineResponse`, {
       method: 'POST',

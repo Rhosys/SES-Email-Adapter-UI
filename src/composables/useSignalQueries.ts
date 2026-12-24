@@ -20,7 +20,7 @@ export function useSignalListQuery(threadId: () => string | undefined) {
   const query = useInfiniteQuery({
     queryKey: computed(() => queryKeys.signals.byThread(accountId.value!, threadId()!)),
     queryFn: async ({ pageParam }) =>
-      unwrap(await api.listSignals(accountId.value!, threadId()!, { cursor: pageParam, limit: 50 })),
+      unwrap(await api.listSignals(accountId.value!, threadId()!, { cursor: pageParam })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.pagination.cursor ?? undefined,
     enabled: computed(() => !!accountId.value && !!threadId()),
@@ -233,7 +233,7 @@ export function usePrefetchThreadSignals() {
         queryClient.prefetchInfiniteQuery({
           queryKey: queryKeys.signals.byThread(accountId, t.threadId),
           queryFn: async () =>
-            unwrap(await api.listSignals(accountId, t.threadId, { limit: 50 })),
+            unwrap(await api.listSignals(accountId, t.threadId)),
           initialPageParam: undefined as string | undefined,
         }),
       ),

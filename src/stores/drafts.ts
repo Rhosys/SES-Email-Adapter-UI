@@ -8,7 +8,6 @@ import { updateThreadCache, type CachedThread, type ThreadMap } from '@/lib/thre
 import type { Signal } from '@/types/server'
 
 const TOP_THREAD_LIMIT = 30
-const PAGE_SIZE = 50
 
 function byCreatedDesc(a: Signal, b: Signal) {
   return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -98,7 +97,7 @@ export const useDraftsStore = defineStore('drafts', () => {
     if (staleThreads.length > 0) {
       await Promise.all(
         staleThreads.map(async ({ threadId }) => {
-          const signalResult = await api.listSignals(id, threadId, { limit: PAGE_SIZE })
+          const signalResult = await api.listSignals(id, threadId)
           if (signalResult.isOk()) {
             queryClient.setQueryData(
               queryKeys.signals.byThread(id, threadId),

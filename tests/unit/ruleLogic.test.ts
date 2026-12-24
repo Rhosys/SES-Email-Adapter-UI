@@ -479,3 +479,24 @@ describe('evalLogic', () => {
     expect(evalLogic({}, email)).toBe(false)
   })
 })
+
+describe('builder round trip of a presence check', () => {
+  it('reads {"!!":{"var":"signal.subject"}} as is_present', () => {
+    expect(parseLeaf({ '!!': { var: 'signal.subject' } })).toEqual({ field: 'signal.subject', operator: 'is_present', value: '' })
+  })
+
+  it('reads the array form {"!!":[{"var":…}]} as is_present', () => {
+    expect(parseLeaf({ '!!': [{ var: 'signal.subject' }] })).toEqual({ field: 'signal.subject', operator: 'is_present', value: '' })
+  })
+
+  it('saves it back unchanged as {"!!":{"var":…}}, which does not match a signal without the field', () => {
+    const saved = serializeCondition(logicToGroups('{"!!":{"var":"signal.subject"}}'))
+    expect(saved).toBe('{"!!":{"var":"signal.subject"}}')
+    expect(evalLogic(JSON.parse(saved), { signal: {} })).toBe(false)
+    expect(evalLogic(JSON.parse(saved), { signal: { subject: 'hi' } })).toBe(true)
+  })
+
+  it('keeps not_equals "" as a != comparison', () => {
+    expect(leafToLogic({ field: 'signal.subject', operator: 'not_equals', value: '' })).toEqual({ '!=': [{ var: 'signal.subject' }, ''] })
+  })
+})

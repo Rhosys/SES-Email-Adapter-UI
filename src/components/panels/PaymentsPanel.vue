@@ -181,6 +181,15 @@ const formattedDate = computed(() => {
       >
         Download PDF
       </a>
+      <a
+        v-if="data.paymentUrl"
+        :href="data.paymentUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="rounded bg-ctp-blue px-3 py-1.5 text-xs font-medium text-ctp-base hover:opacity-90"
+      >
+        Pay now
+      </a>
     </div>
   </div>
 </template>

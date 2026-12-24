@@ -58,6 +58,13 @@ const estimatedLabel = computed(() => {
     urgent: false,
   }
 })
+
+const formattedAmount = computed(() => {
+  if (!props.data.totalAmount) return null
+  const num = parseFloat(props.data.totalAmount)
+  if (!Number.isFinite(num)) return props.data.totalAmount
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: props.data.currency ?? 'USD' }).format(num)
+})
 </script>
 
 <template>
@@ -133,5 +140,11 @@ const estimatedLabel = computed(() => {
     >
       {{ estimatedLabel.text }}
     </p>
+
+    <p v-if="data.trackingNumber" class="mt-1 text-xs text-ctp-subtext0">
+      Tracking: <span class="font-mono">{{ data.trackingNumber }}</span>
+    </p>
+
+    <p v-if="formattedAmount" class="mt-1 text-sm font-medium text-ctp-text">{{ formattedAmount }}</p>
   </div>
 </template>

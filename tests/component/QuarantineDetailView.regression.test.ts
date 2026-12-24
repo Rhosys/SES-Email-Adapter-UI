@@ -134,7 +134,19 @@ describe('QuarantineDetailView — regression gate', () => {
     await allowBtn.trigger('click')
     await flushPromises()
 
-    expect(api.quarantineResponse).toHaveBeenCalledWith('acc_1', 'sig_1', 'active')
+    expect(api.quarantineResponse).toHaveBeenCalledWith('acc_1', 'sig_1', 'allow_sender')
+    expect(router.currentRoute.value.path).toBe('/threads/thread_42')
+  })
+
+  it('allows just this email without approving the sender, then navigates to its thread', async () => {
+    const signal = mockQuarantinedSignal()
+    vi.mocked(api.quarantineResponse).mockResolvedValue(ok({ thread: { threadId: 'thread_42' } }))
+    const { wrapper, router } = await mountView(signal)
+
+    await button(wrapper, 'Allow This Email').trigger('click')
+    await flushPromises()
+
+    expect(api.quarantineResponse).toHaveBeenCalledWith('acc_1', 'sig_1', 'allow_signal')
     expect(router.currentRoute.value.path).toBe('/threads/thread_42')
   })
 
@@ -149,7 +161,8 @@ describe('QuarantineDetailView — regression gate', () => {
   const button = (w: ReturnType<typeof mount>, label: string) => w.findAll('button').find((b) => b.text().includes(label))!
 
   const actions = [
-    { label: 'Allow', status: 'active', response: { thread: { threadId: 'thread_42' } }, path: '/threads/thread_42' },
+    { label: 'Allow Sender', status: 'allow_sender', response: { thread: { threadId: 'thread_42' } }, path: '/threads/thread_42' },
+    { label: 'Allow This Email', status: 'allow_signal', response: { thread: { threadId: 'thread_42' } }, path: '/threads/thread_42' },
     { label: 'Reject', status: 'block_reject', response: {}, path: '/quarantine' },
     { label: 'Dismiss', status: 'dismiss', response: {}, path: '/quarantine' },
   ] as const

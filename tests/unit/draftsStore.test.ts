@@ -99,7 +99,7 @@ describe('draftsStore', () => {
     const store = useDraftsStore()
     await store.refreshTopThreads()
 
-    expect(api.listSignals).toHaveBeenCalledWith('acc_1', 'thread_1', { limit: 50 })
+    expect(api.listSignals).toHaveBeenCalledWith('acc_1', 'thread_1')
     expect(store.draftCount).toBe(1)
     expect(store.drafts.map((s) => s.signalId)).toEqual(['d1'])
   })

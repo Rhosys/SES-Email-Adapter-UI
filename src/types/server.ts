@@ -69,21 +69,23 @@ export type SenderPolicy = 'allow' | 'block_hidden' | 'block_reject' | 'report_v
 
 export type UserRole = 'admin' | 'member' | 'viewer'
 
-export type RuleActionType =
-  | 'assign_label'
-  | 'assign_workflow'
-  | 'archive'
-  | 'forward'
-  | 'block_hidden'
-  | 'block_reject'
-  | 'quarantine_visible'
-  | 'quarantine_hidden'
-  | 'set_urgency'
-  | 'suppress_notification'
-  | 'pong'
-  | 'approve_sender'
-  | 'auto_draft'
-  | 'forwardCalendarInvite'
+export const RULE_ACTION_TYPES = [
+  'assign_label',
+  'assign_workflow',
+  'archive',
+  'forward',
+  'block_hidden',
+  'block_reject',
+  'quarantine_visible',
+  'quarantine_hidden',
+  'set_urgency',
+  'suppress_notification',
+  'approve_sender',
+  'auto_draft',
+  'forwardCalendarInvite',
+  'approve_signal',
+] as const
+export type RuleActionType = (typeof RULE_ACTION_TYPES)[number]
 
 // ─── Account ──────────────────────────────────────────────────────────────────
 
@@ -241,7 +243,8 @@ export interface InboundEmailSignalData {
   /** Estimated rendered height of `body` in CSS px at several frame widths (ascending) — a heuristic hint, not a measurement. */
   bodyHeights?: BodyHeightEstimate[]
   attachments: Attachment[]
-  headers: Record<string, string>
+  /** Every header line of the email, by lowercased name, values in the order they appear (topmost first). */
+  headers: Record<string, string[]>
   recipientAddress: string
   workflow: Workflow
   workflowData?: WorkflowData
@@ -383,18 +386,6 @@ export interface CalendarEventSignal extends SignalBase {
   data: CalendarEventData
 }
 
-// Calendar invite invalid
-
-export interface CalendarInviteInvalidData {
-  reason: string
-  linkedSignalId: string
-}
-
-export interface CalendarInviteInvalidSignal extends SignalBase {
-  type: 'calendar_invite_invalid'
-  data: CalendarInviteInvalidData
-}
-
 // Domain misconfiguration
 
 export interface DomainMisconfigurationData {
@@ -419,7 +410,6 @@ export type Signal =
   | InvalidTemplateFunctionSignal
   | AutoSendBlockedSignal
   | CalendarEventSignal
-  | CalendarInviteInvalidSignal
   | DomainMisconfigurationSignal
 
 export type SignalType = Signal['type']
@@ -442,6 +432,7 @@ export interface AuthData {
 export interface ConversationData {
   sentiment: 'positive' | 'neutral' | 'negative' | 'urgent'
   requiresReply: boolean
+  muteUrl?: string
 }
 
 export interface CrmData {
@@ -457,6 +448,8 @@ export interface PackageData {
   trackingUrl?: string
   estimatedDelivery?: string
   items?: Array<{ name: string; quantity: string; price?: string }>
+  totalAmount?: string
+  currency?: string
 }
 
 export interface TravelData {
@@ -470,6 +463,9 @@ export interface TravelData {
   passengers?: Array<{ name: string }>
   totalAmount?: string
   currency?: string
+  flightNumber?: string
+  seatNumber?: string
+  boardingTime?: string
 }
 
 export interface PaymentsData {
@@ -483,6 +479,7 @@ export interface PaymentsData {
   accountLastFour?: string
   downloadUrl?: string
   managementUrl?: string
+  paymentUrl?: string
 }
 
 export interface ContentData {
@@ -519,6 +516,7 @@ export interface HealthcareData {
   location?: string
   requiresAction: boolean
   portalUrl?: string
+  patientName?: string
 }
 
 export interface JobData {
@@ -529,6 +527,8 @@ export interface JobData {
   salary?: string
   interviewDate?: string
   applicationStatus?: 'submitted' | 'reviewing' | 'interview' | 'offer' | 'rejected'
+  contactName?: string
+  contactEmail?: string
   actionUrl?: string
 }
 
@@ -542,11 +542,13 @@ export interface SupportData {
 }
 
 export interface EventsData {
-  eventType: 'ticket_confirmation' | 'reminder' | 'update' | 'cancellation' | 'venue_change'
+  eventType: 'save_the_date' | 'ticket_confirmation' | 'reminder' | 'update' | 'cancellation' | 'venue_change'
   eventName: string
   venueName?: string
   venueAddress?: string
+  eventDate?: string
   eventStartDatetime?: string
+  eventEndDate?: string
   eventEndDatetime?: string
   description?: string
   performer?: string
@@ -615,6 +617,7 @@ export type ConditionOperator =
   | 'ends_with'
   | 'greater_than'
   | 'less_than'
+  | 'is_present'
 
 export interface ConditionLeaf {
   field: ConditionField

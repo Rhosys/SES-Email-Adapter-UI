@@ -7,7 +7,6 @@ import type {
   InvalidTemplateFunctionSignal,
   AutoSendBlockedSignal,
   CalendarEventSignal,
-  CalendarInviteInvalidSignal,
   DomainMisconfigurationSignal
 } from '@/types/server'
 
@@ -41,10 +40,6 @@ export function isAutoSendBlockedSignal(s: Signal): s is AutoSendBlockedSignal {
 
 export function isCalendarEventSignal(s: Signal): s is CalendarEventSignal {
   return s.type === 'calendar_event'
-}
-
-export function isCalendarInviteInvalidSignal(s: Signal): s is CalendarInviteInvalidSignal {
-  return s.type === 'calendar_invite_invalid'
 }
 
 export function isDomainMisconfigurationSignal(s: Signal): s is DomainMisconfigurationSignal {

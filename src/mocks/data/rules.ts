@@ -65,7 +65,7 @@ export const mockRules: Rule[] = [
   {
     ruleId: 'rule_sys_newsletter',
     name: 'Detect newsletters',
-    condition: '{"or":[{"!!":{"var":"signal.headers.List-Unsubscribe"}},{"in":[{"var":"signal.subject"},["newsletter","digest","weekly update","daily briefing"]]}]}',
+    condition: '{"or":[{"!!":{"var":"signal.unsubscribe"}},{"in":["newsletter",{"var":"signal.subject"}]},{"in":["digest",{"var":"signal.subject"}]},{"in":["weekly update",{"var":"signal.subject"}]},{"in":["daily briefing",{"var":"signal.subject"}]}]}',
     conditionType: 'json_logic',
     actions: [{ type: 'assign_workflow', value: 'content' }, { type: 'assign_label', value: 'lbl_2' }],
     status: 'enabled',
@@ -172,7 +172,7 @@ export const mockRules: Rule[] = [
     name: 'Auto-reply to support tickets',
     condition: '{"and":[{"==":[{"var":"signal.workflow"},"support"]},{"==":[{"var":"signal.from.domain"},"cloudflare.com"]}]}',
     conditionType: 'json_logic',
-    actions: [{ type: 'pong' }],
+    actions: [{ type: 'auto_draft' }],
     status: 'disabled',
     priorityOrder: 103,
     createdAt: '2026-05-01T00:00:00Z',

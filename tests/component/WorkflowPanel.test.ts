@@ -110,7 +110,7 @@ describe('WorkflowPanel', () => {
         notice({ requiresAction: true, actionDeadline: '2999-12-24', actionUrl: 'https://meetup.com/c' }),
       ])
       expect(count(wrapper.text(), 'Meetup')).toBe(1)
-      expect(wrapper.text()).toContain('Account enforcement')
+      expect(wrapper.text()).toContain('Account action')
       expect(count(wrapper.text(), 'Action required')).toBe(2)
       expect(wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual(['https://meetup.com/a', 'https://meetup.com/b'])
     })
@@ -121,7 +121,7 @@ describe('WorkflowPanel', () => {
         notice({ requiresAction: true, actionDeadline: '2999-12-24' }),
         notice({ requiresAction: true, actionDeadline: '2020-01-01' }),
       ])
-      expect(wrapper.text()).toContain('Account enforcement')
+      expect(wrapper.text()).toContain('Account action')
       expect(wrapper.text()).not.toContain('Terms of service update')
       expect(count(wrapper.text(), 'Action required')).toBe(1)
     })

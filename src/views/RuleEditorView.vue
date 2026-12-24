@@ -26,6 +26,7 @@ import {
   logicToGroups,
   OPERATORS,
   serializeCondition,
+  VALUELESS_OPERATORS,
 } from '@/lib/ruleLogic'
 import AsyncButton from '@/components/ui/AsyncButton.vue'
 import ActionBadge from '@/components/ActionBadge.vue'
@@ -126,6 +127,7 @@ function leafToJs(leaf: ConditionLeaf): string {
     case 'ends_with': return `${fieldPath}.endsWith(${val})`
     case 'greater_than': return `${fieldPath} > ${leaf.value}`
     case 'less_than': return `${fieldPath} < ${leaf.value}`
+    case 'is_present': return `!!${fieldPath}`
   }
 }
 
@@ -142,9 +144,13 @@ function visualToJs(grps: ConditionGroup[]): string {
   return `return ${expr};`
 }
 
+function isConditionComplete(leaf: ConditionLeaf): boolean {
+  return VALUELESS_OPERATORS.includes(leaf.operator) || leaf.value.trim().length > 0
+}
+
 watch(conditionType, (newType, oldType) => {
   if (newType === 'js' && oldType === 'json_logic') {
-    const hasContent = groups.value.some((g) => g.conditions.some((c) => c.value.trim()))
+    const hasContent = groups.value.some((g) => g.conditions.some(isConditionComplete))
     if (hasContent && !jsCondition.value.trim()) {
       jsCondition.value = visualToJs(groups.value)
     }
@@ -204,35 +210,29 @@ watchEffect(() => {
 // ─── Actions editor ───────────────────────────────────────────────────────────
 
 interface ActionMeta {
-  type: RuleActionType
   label: string
   description: string
 }
 
-const ACTION_META: ActionMeta[] = [
-  { type: 'block_hidden', label: 'Block (hidden)', description: 'Silently discard — sender not notified' },
-  { type: 'block_reject', label: 'Block (reject)', description: 'Discard and bounce to sender' },
-  { type: 'quarantine_visible', label: 'Quarantine', description: 'Hold for manual review' },
-  {
-    type: 'quarantine_hidden',
-    label: 'Quarantine (hidden)',
-    description: 'Hold without user notification',
+const ACTION_META: Record<RuleActionType, ActionMeta> = {
+  block_hidden: { label: 'Block (hidden)', description: 'Silently discard — sender not notified' },
+  block_reject: { label: 'Block (reject)', description: 'Discard and bounce to sender' },
+  quarantine_visible: { label: 'Quarantine', description: 'Hold for manual review' },
+  quarantine_hidden: { label: 'Quarantine (hidden)', description: 'Hold without user notification' },
+  archive: { label: 'Archive', description: 'Archive the thread immediately' },
+  assign_label: { label: 'Assign label', description: 'Tag with a label' },
+  assign_workflow: { label: 'Assign workflow', description: 'Override workflow' },
+  set_urgency: { label: 'Set urgency', description: 'Override urgency level' },
+  forward: { label: 'Forward', description: 'Forward to a verified target' },
+  approve_sender: { label: 'Approve sender', description: 'Whitelist the sender' },
+  approve_signal: { label: 'Approve this email', description: 'Deliver this email without approving the sender' },
+  suppress_notification: { label: 'Suppress notification', description: 'Deliver without notification' },
+  auto_draft: { label: 'Auto draft', description: 'Pre-draft a reply' },
+  forwardCalendarInvite: {
+    label: 'Forward calendar invite',
+    description: 'Forward calendar invites to another address',
   },
-  { type: 'archive', label: 'Archive', description: 'Archive the thread immediately' },
-  { type: 'assign_label', label: 'Assign label', description: 'Tag with a label' },
-  { type: 'assign_workflow', label: 'Assign workflow', description: 'Override workflow' },
-  { type: 'set_urgency', label: 'Set urgency', description: 'Override urgency level' },
-  { type: 'forward', label: 'Forward', description: 'Forward to a verified target' },
-  { type: 'approve_sender', label: 'Approve sender', description: 'Whitelist the sender' },
-  {
-    type: 'suppress_notification',
-    label: 'Suppress notification',
-    description: 'Deliver without notification',
-  },
-  { type: 'auto_draft', label: 'Auto draft', description: 'Pre-draft a reply' },
-  { type: 'pong', label: 'Pong', description: 'Send an acknowledgement reply' },
-  { type: 'forwardCalendarInvite', label: 'Forward calendar invite', description: 'Forward calendar invites to another address' },
-]
+}
 
 const URGENCY_OPTIONS = ['critical', 'high', 'normal', 'low', 'silent']
 
@@ -261,7 +261,7 @@ const canSave = computed(
   () =>
     name.value.trim().length > 0 &&
     actions.value.length > 0 &&
-    (conditionType.value === 'js' || groups.value.every((g) => g.conditions.every((c) => c.value.trim().length > 0))),
+    (conditionType.value === 'js' || groups.value.every((g) => g.conditions.every(isConditionComplete))),
 )
 
 async function save() {
@@ -566,8 +566,10 @@ watch(signalAction, (val) => {
                   </option>
                 </select>
 
+                <span v-if="VALUELESS_OPERATORS.includes(cond.operator)" class="min-w-0 flex-1" />
+
                 <select
-                  v-if="BOOLEAN_FIELDS.includes(cond.field)"
+                  v-else-if="BOOLEAN_FIELDS.includes(cond.field)"
                   :value="cond.value || 'true'"
                   :aria-label="`Condition ${ci + 1} value`"
                   class="min-w-0 flex-1 rounded border border-ctp-surface1 bg-ctp-base px-2 py-1.5 text-xs text-ctp-text focus:border-ctp-mauve focus:outline-none"
@@ -664,6 +666,7 @@ watch(signalAction, (val) => {
               <div class="font-mono text-ctp-mauve">signal.workflow</div><div class="text-ctp-subtext0">Detected workflow</div>
               <div class="font-mono text-ctp-mauve">signal.spamScore</div><div class="text-ctp-subtext0">0–10 spam score</div>
               <div class="font-mono text-ctp-mauve">signal.hasCalendarInvite</div><div class="text-ctp-subtext0">Message carries a calendar invite (boolean)</div>
+              <div class="font-mono text-ctp-mauve">signal.unsubscribe</div><div class="text-ctp-subtext0">Unsubscribe link: { type: server/website/mailto, url }, absent when there is none</div>
               <div class="font-mono text-ctp-mauve">thread.workflow</div><div class="text-ctp-subtext0">Thread workflow</div>
               <div class="font-mono text-ctp-mauve">thread.urgency</div><div class="text-ctp-subtext0">critical/high/normal/low/silent</div>
               <div class="font-mono text-ctp-mauve">thread.labels</div><div class="text-ctp-subtext0">Applied label IDs (array)</div>
@@ -802,7 +805,7 @@ watch(signalAction, (val) => {
             aria-label="Action type to add"
             class="flex-1 rounded border border-ctp-surface1 bg-ctp-mantle px-2 py-1.5 text-xs text-ctp-text focus:border-ctp-mauve focus:outline-none"
           >
-            <option v-for="m in ACTION_META" :key="m.type" :value="m.type">
+            <option v-for="(m, type) in ACTION_META" :key="type" :value="type">
               {{ m.label }} — {{ m.description }}
             </option>
           </select>

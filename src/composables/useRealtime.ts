@@ -97,7 +97,7 @@ export function useRealtime() {
 
         // Signals aren't cached per-thread beyond one infinite-query page depth we know of here,
         // so replace the cached page(s) with a fresh first page rather than replaying cursors.
-        const signalsResult = await api.listSignals(accountId, threadId, { limit: 50 })
+        const signalsResult = await api.listSignals(accountId, threadId)
         if (signalsResult.isOk()) {
           queryClient.setQueryData(queryKeys.signals.byThread(accountId, threadId), {
             pages: [signalsResult.value],

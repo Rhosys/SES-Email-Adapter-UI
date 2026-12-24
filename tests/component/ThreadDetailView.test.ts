@@ -329,6 +329,46 @@ describe('ThreadDetailView — signal count badge', () => {
   })
 })
 
+describe('ThreadDetailView — mute thread link', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.clearAllMocks()
+
+    const accountStore = useAccountStore()
+    accountStore.account = {
+      accountId: 'acc_1',
+      name: 'Test',
+      filtering: { defaultUnknownSenderPolicy: 'quarantine_visible' },
+      createdAt: '2025-01-01T00:00:00Z',
+      updatedAt: '2025-01-01T00:00:00Z',
+    }
+    vi.mocked(api.listAccounts).mockResolvedValue(ok([accountStore.account]))
+  })
+
+  function conversationSignal(workflowData: Record<string, unknown>): Signal {
+    const base = mockEmailSignal()
+    return { ...base, data: { ...base.data, workflow: 'conversation', workflowData } } as Signal
+  }
+
+  it('shows the mute link in the header when the latest conversation signal has a muteUrl', async () => {
+    const signal = conversationSignal({ sentiment: 'neutral', requiresReply: true, muteUrl: 'https://lists.example.com/mute/123' })
+    const wrapper = await mountView(makeThread(), [signal])
+
+    const mute = wrapper.findAll('a').find((a) => a.text().includes('Mute thread'))
+    expect(mute?.attributes('href')).toBe('https://lists.example.com/mute/123')
+    expect(mute?.attributes('target')).toBe('_blank')
+    expect(mute?.attributes('rel')).toBe('noopener noreferrer')
+  })
+
+  it('shows no mute link when the conversation signal has no muteUrl', async () => {
+    const signal = conversationSignal({ sentiment: 'neutral', requiresReply: true })
+    const wrapper = await mountView(makeThread(), [signal])
+
+    expect(wrapper.findAll('a').some((a) => a.text().includes('Mute thread'))).toBe(false)
+  })
+})
+
 describe('ThreadDetailView — unsubscribe', () => {
   beforeEach(() => {
     pinia = createPinia()
