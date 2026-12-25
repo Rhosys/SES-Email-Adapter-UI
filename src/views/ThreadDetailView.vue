@@ -638,13 +638,6 @@ async function removeLabel(label: string) {
             v-if="replyNeeded"
             class="rounded-full border border-ctp-peach px-2 py-0.5 text-xs text-ctp-peach"
           >Reply needed</span>
-          <a
-            v-if="muteUrl"
-            :href="muteUrl"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="px-1 text-xs text-ctp-blue hover:underline"
-          >Mute thread →</a>
           <RecentlyUpdatedBadge :thread-id="threadId" />
           <span class="rounded-full bg-ctp-surface0 px-2 py-0.5 text-xs text-ctp-subtext0">{{ workflowLabel(thread.workflow) }}</span>
           <span
@@ -697,8 +690,8 @@ async function removeLabel(label: string) {
         ⚠ {{ retentionMessage }}
       </RouterLink>
 
-      <!-- Workflow panels (stacked, grouped by type) — the unsubscribe action, when
-           available, is attached to the first visible panel only, so it never repeats
+      <!-- Workflow panels (stacked, grouped by type) — the unsubscribe and mute actions,
+           when available, are attached to the first visible panel only, so they never repeat
            across multiple workflow panels on the same thread. -->
       <div v-if="hasVisibleWorkflowPanel" class="mb-3 space-y-3">
         <WorkflowPanel
@@ -706,12 +699,13 @@ async function removeLabel(label: string) {
           :key="group.workflow"
           :workflow-group="group"
           :unsubscribe-action="canUnsubscribe && i === firstVisibleWorkflowIndex ? unsubscribe : undefined"
+          :mute-url="i === firstVisibleWorkflowIndex ? muteUrl : undefined"
         />
       </div>
 
-      <!-- No workflow panel to attach it to, but a sender-level unsubscribe is available -->
-      <div v-else-if="canUnsubscribe" class="mb-6">
-        <UnsubscribePanel :action="unsubscribe" />
+      <!-- No workflow panel to attach them to, but unsubscribe or mute is available -->
+      <div v-else-if="canUnsubscribe || muteUrl" class="mb-6">
+        <UnsubscribePanel :action="canUnsubscribe ? unsubscribe : undefined" :mute-url="muteUrl" />
       </div>
 
       <div v-if="snoozedAnnotation" class="mx-4 mb-3 rounded-lg border border-ctp-yellow/30 bg-ctp-yellow/5 px-3 py-2 text-sm text-ctp-yellow">
