@@ -329,6 +329,60 @@ describe('ThreadDetailView — signal count badge', () => {
   })
 })
 
+describe('ThreadDetailView — archiving a thread that got new signals', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    vi.clearAllMocks()
+    const accountStore = useAccountStore()
+    accountStore.account = {
+      accountId: 'acc_1',
+      name: 'Test',
+      filtering: { defaultUnknownSenderPolicy: 'quarantine_visible' },
+      createdAt: '2025-01-01T00:00:00Z',
+      updatedAt: '2025-01-01T00:00:00Z',
+    }
+    vi.mocked(api.listAccounts).mockResolvedValue(ok([accountStore.account]))
+  })
+
+  async function archiveAndAnswer(answer: 'confirm' | 'cancel') {
+    const { err } = await import('neverthrow')
+    const { ApiError } = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+    const wrapper = await mountView(makeThread(), [mockEmailSignal()])
+    vi.mocked(api.patchThread).mockReset()
+    vi.mocked(api.patchThread)
+      .mockResolvedValueOnce(err(new ApiError(412, 'newer signals [412]')))
+      .mockResolvedValueOnce(ok(makeThread({ status: 'archived', lastSignalAt: '2025-06-02T00:00:00Z' })))
+    vi.mocked(api.getThread).mockResolvedValue(ok(makeThread({ lastSignalAt: '2025-06-02T00:00:00Z', updatedAt: '2025-06-02T00:00:00Z' })))
+    const router = (wrapper.vm as unknown as { $router: { currentRoute: { value: { fullPath: string } } } }).$router
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Archive')!.trigger('click')
+    await flushPromises()
+    const dialogButton = document.body.querySelectorAll('button')
+    const label = answer === 'confirm' ? 'Archive anyway' : 'Cancel'
+    const button = [...dialogButton].find((b) => b.textContent?.trim() === label)
+    if (!button) throw new Error(`no "${label}" button among: ${[...dialogButton].map((b) => b.textContent?.trim()).join(' | ')}`)
+    button.click()
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('asks before archiving; keeping the thread stays on it and scrolls to its top', async () => {
+    const { router } = await archiveAndAnswer('cancel')
+
+    expect(api.patchThread).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.fullPath).toBe('/threads/thread_1')
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+  })
+
+  it('archiving anyway sends the new last signal time and leaves the thread', async () => {
+    const { router } = await archiveAndAnswer('confirm')
+
+    expect(api.patchThread).toHaveBeenLastCalledWith('acc_1', 'thread_1', { status: 'archived' }, { ifUnmodifiedSince: '2025-06-02T00:00:00Z' })
+    expect(router.currentRoute.value.fullPath).toBe('/')
+  })
+})
+
 describe('ThreadDetailView — mute thread link', () => {
   beforeEach(() => {
     pinia = createPinia()

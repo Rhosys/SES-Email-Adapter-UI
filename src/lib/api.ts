@@ -223,10 +223,12 @@ export const api = {
     return request<Thread>(`/accounts/${accountId}/threads/${threadId}`)
   },
 
-  patchThread(accountId: string, threadId: string, body: PatchThreadBody): Promise<Result<Thread, ApiError>> {
+  /** `ifUnmodifiedSince` is the thread's last signal time as the user saw it; the server answers 412 when a newer signal exists. */
+  patchThread(accountId: string, threadId: string, body: PatchThreadBody, options: { ifUnmodifiedSince?: string } = {}): Promise<Result<Thread, ApiError>> {
     return request<Thread>(`/accounts/${accountId}/threads/${threadId}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+      ...(options.ifUnmodifiedSince ? { headers: { 'If-Unmodified-Since': options.ifUnmodifiedSince } } : {}),
     })
   },
 

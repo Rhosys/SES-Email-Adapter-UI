@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, computed, ref, nextTick, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
-import { useThreadDetailQuery, useArchiveThread, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
+import { useThreadDetailQuery, useArchiveWithNewSignalCheck, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { useSignalListQuery, useCreateDraft as useCreateDraftMutation } from '@/composables/useSignalQueries'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
@@ -43,7 +43,8 @@ const { dialogOpen, dialogOptions, confirm: confirmAction, onConfirm, onCancel }
 
 const updating = ref(false)
 
-const archiveMutation = useArchiveThread()
+const archiveUnlessNewSignals = useArchiveWithNewSignalCheck()
+const threadHeader = ref<HTMLElement | null>(null)
 const moveToInboxMutation = useMoveToInbox()
 const deleteMutation = useDeleteThread()
 const labelMutation = useLabelThread()
@@ -221,7 +222,17 @@ async function archive() {
   const id = threadId.value
   const summary = thread.value?.summary
   const returnPath = route.fullPath
-  archiveMutation.mutate(id)
+  let outcome: 'archived' | 'kept'
+  try {
+    outcome = await archiveUnlessNewSignals(id)
+  } catch {
+    notify('Could not archive this thread — please try again.')
+    return
+  }
+  if (outcome === 'kept') {
+    threadHeader.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    return
+  }
   showUndo(
     'Thread archived',
     () => {
@@ -605,7 +616,7 @@ async function removeLabel(label: string) {
 
     <template v-else-if="thread">
       <!-- Thread header -->
-      <div class="mb-6">
+      <div ref="threadHeader" class="mb-6">
         <!-- Line 1: Primary badge + Summary (multiline allowed) -->
         <!-- Mobile: full-width narrow alert bar -->
         <div

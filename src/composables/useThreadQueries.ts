@@ -15,6 +15,7 @@ import {
   type ThreadPatch,
 } from '@/lib/threadCache'
 import { useRecentActionsStore } from '@/stores/recentActions'
+import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import type { ThreadStatus } from '@/types/server'
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
@@ -219,6 +220,11 @@ function rollback(queryClient: QueryClient, context: MutationContext | undefined
   if (context) restoreThreads(queryClient, context.accountId, context.previous, context.threadIds)
 }
 
+/** A thread id, or a thread id with the last signal time the user saw (see api.patchThread). */
+type ThreadStatusChange = string | { threadId: string; ifUnmodifiedSince?: string | undefined }
+
+const changedThreadId = (change: ThreadStatusChange) => (typeof change === 'string' ? change : change.threadId)
+
 // Shared helper for status mutations (archive, move-to-inbox, delete)
 function useThreadStatusMutation(targetStatus: ThreadStatus) {
   const queryClient = useQueryClient()
@@ -226,9 +232,11 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
   const recentActions = useRecentActionsStore()
 
   return useMutation({
-    mutationFn: async (threadId: string) =>
-      unwrap(await api.patchThread(accountStore.accountId!, threadId, { status: targetStatus })),
-    onMutate: (threadId) => optimistic(queryClient, accountStore.accountId!, [{ threadId, status: targetStatus }]),
+    mutationFn: async (change: ThreadStatusChange) => {
+      const ifUnmodifiedSince = typeof change === 'string' ? undefined : change.ifUnmodifiedSince
+      return unwrap(await api.patchThread(accountStore.accountId!, changedThreadId(change), { status: targetStatus }, ifUnmodifiedSince ? { ifUnmodifiedSince } : {}))
+    },
+    onMutate: (change) => optimistic(queryClient, accountStore.accountId!, [{ threadId: changedThreadId(change), status: targetStatus }]),
     onError: (_err, _threadId, context) => rollback(queryClient, context),
     onSuccess: (thread, _threadId, context) => {
       updateThreadCache(queryClient, context.accountId, [thread])
@@ -266,6 +274,44 @@ function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
 
 export function useArchiveThread() {
   return useThreadStatusMutation('archived')
+}
+
+/**
+ * Archives a thread only as the user last saw it. When the server reports a newer signal (412),
+ * the thread is refetched at once and the user is asked; archiving anyway sends the new last
+ * signal time. Resolves `kept` when the user chooses to look at the thread instead.
+ */
+export function useArchiveWithNewSignalCheck() {
+  const queryClient = useQueryClient()
+  const accountStore = useAccountStore()
+  const archiveMutation = useArchiveThread()
+  const { confirm } = useConfirmDialog()
+
+  async function refetchThread(accountId: string, threadId: string): Promise<void> {
+    const result = await api.getThread(accountId, threadId)
+    if (result.isOk()) updateThreadCache(queryClient, accountId, [result.value])
+    await queryClient.invalidateQueries({ queryKey: queryKeys.signals.byThread(accountId, threadId) })
+  }
+
+  return async function archive(threadId: string): Promise<'archived' | 'kept'> {
+    const accountId = accountStore.accountId!
+    const ifUnmodifiedSince = getCachedThread(queryClient, accountId, threadId)?.lastSignalAt ?? undefined
+    try {
+      await archiveMutation.mutateAsync({ threadId, ifUnmodifiedSince })
+      return 'archived'
+    } catch (e) {
+      if ((e as Partial<ApiError>).status !== 412) throw e
+      const refetched = refetchThread(accountId, threadId)
+      const archiveAnyway = await confirm({
+        title: 'New messages in this thread',
+        message: 'This thread received new messages since you last looked at it. Archive it anyway?',
+        confirmLabel: 'Archive anyway',
+        confirmVariant: 'primary',
+      })
+      await refetched
+      return archiveAnyway ? archive(threadId) : 'kept'
+    }
+  }
 }
 
 export function useMoveToInbox() {
