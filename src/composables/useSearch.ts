@@ -1,6 +1,9 @@
 import { ref, watch, onUnmounted, type Ref } from 'vue'
+import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
+import { queryKeys } from '@/lib/queryKeys'
+import { byLastSignalDesc, isVisibleThread, type ThreadMap } from '@/lib/threadCache'
 import type { Thread, Alias, Rule, EmailTemplate } from '@/types/server'
 
 export interface UseSearchOptions {
@@ -39,6 +42,32 @@ const ACCOUNT_ALPHABET_SET = new Set('abcdefghijklmnopqrstuvwxyz0123456789')
 
 function emptyResults(): SearchResults {
   return { threads: [], aliases: [], rules: [], templates: [] }
+}
+
+function ruleMatches(rule: Rule, ql: string): boolean {
+  return rule.name.toLowerCase().includes(ql) || (rule.condition ?? '').toLowerCase().includes(ql)
+}
+
+function templateMatches(template: EmailTemplate, ql: string): boolean {
+  return template.name.toLowerCase().includes(ql) || template.subject.toLowerCase().includes(ql)
+}
+
+function threadMatches(thread: Thread, ql: string): boolean {
+  return [thread.subject, thread.summary, thread.sender?.address, thread.sender?.name, thread.recipientAddress]
+    .some((text) => (text ?? '').toLowerCase().includes(ql))
+}
+
+/** What the client already holds that matches, shown while the API searches. */
+function cachedResults(queryClient: QueryClient, accountId: string, ql: string, limits: typeof FULL_LIMITS | typeof TYPEAHEAD_LIMITS): SearchResults {
+  const threads = Object.values(queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId)) ?? {})
+    .filter((thread) => isVisibleThread(thread) && threadMatches(thread, ql))
+    .sort(byLastSignalDesc)
+  return {
+    threads: threads.slice(0, limits.threads),
+    aliases: [],
+    rules: (queryClient.getQueryData<Rule[]>(queryKeys.rules.all(accountId)) ?? []).filter((r) => ruleMatches(r, ql)).slice(0, limits.rules),
+    templates: (queryClient.getQueryData<EmailTemplate[]>(queryKeys.templates.all(accountId)) ?? []).filter((t) => templateMatches(t, ql)).slice(0, limits.templates),
+  }
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -81,6 +110,7 @@ async function validatePrefixedId(id: string): Promise<boolean> {
 
 export function useSearch(opts: UseSearchOptions): UseSearchReturn {
   const accountStore = useAccountStore()
+  const queryClient = useQueryClient()
   const limits = opts.mode === 'typeahead' ? TYPEAHEAD_LIMITS : FULL_LIMITS
 
   const query = ref('')
@@ -114,6 +144,10 @@ export function useSearch(opts: UseSearchOptions): UseSearchReturn {
     loading.value = true
     error.value = null
 
+    const ql = q.toLowerCase()
+    const cached = cachedResults(queryClient, accountId, ql, limits)
+    results.value = cached
+
     const [threadsRes, aliasesRes, rulesRes, templatesRes] = await Promise.all([
       api.listThreads(accountId, { q, limit: limits.threads }),
       api.listAliases(accountId),
@@ -127,12 +161,11 @@ export function useSearch(opts: UseSearchOptions): UseSearchReturn {
     loading.value = false
     searched.value = true
 
-    const ql = q.toLowerCase()
     const newResults = emptyResults()
 
-    if (threadsRes.isOk()) {
-      newResults.threads = threadsRes.value.threads.slice(0, limits.threads)
-    }
+    const apiThreads = threadsRes.isOk() ? threadsRes.value.threads : []
+    const apiThreadIds = new Set(apiThreads.map((t) => t.threadId))
+    newResults.threads = [...apiThreads, ...cached.threads.filter((t) => !apiThreadIds.has(t.threadId))].slice(0, limits.threads)
 
     if (aliasesRes.isOk()) {
       newResults.aliases = aliasesRes.value
@@ -140,17 +173,8 @@ export function useSearch(opts: UseSearchOptions): UseSearchReturn {
         .slice(0, limits.aliases)
     }
 
-    if (rulesRes.isOk()) {
-      newResults.rules = rulesRes.value
-        .filter(r => r.name.toLowerCase().includes(ql) || (r.condition ?? '').toLowerCase().includes(ql))
-        .slice(0, limits.rules)
-    }
-
-    if (templatesRes.isOk()) {
-      newResults.templates = templatesRes.value
-        .filter(t => t.name.toLowerCase().includes(ql) || t.subject.toLowerCase().includes(ql))
-        .slice(0, limits.templates)
-    }
+    newResults.rules = rulesRes.isOk() ? rulesRes.value.filter(r => ruleMatches(r, ql)).slice(0, limits.rules) : cached.rules
+    newResults.templates = templatesRes.isOk() ? templatesRes.value.filter(t => templateMatches(t, ql)).slice(0, limits.templates) : cached.templates
 
     results.value = newResults
 

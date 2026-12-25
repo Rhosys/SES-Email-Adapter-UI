@@ -305,9 +305,10 @@ onMounted(async () => {
                 Searching…
               </div>
 
-              <template v-else-if="searched">
+              <!-- Cached matches show while the API is still searching. -->
+              <template v-if="searched || hasVisibleResults">
                 <!-- No results -->
-                <div v-if="!hasVisibleResults" class="px-4 py-3 text-sm text-ctp-subtext0">
+                <div v-if="!hasVisibleResults && !loading" class="px-4 py-3 text-sm text-ctp-subtext0">
                   No matches
                 </div>
 
