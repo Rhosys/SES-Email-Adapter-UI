@@ -208,6 +208,25 @@ describe('CalendarEventCard — prior response from rsvpResponse (server-sourced
     expect(wrapper.text()).toContain('Change RSVP')
   })
 
+  it('shows a green Accepted badge right after the calendar icon, before the title, when accepted', () => {
+    const wrapper = mount(CalendarEventCard, {
+      props: { signal: makeSignal({ rsvpResponse: { decision: 'accepted', respondedAt: '2025-06-01T12:00:00Z' } }) },
+    })
+    const header = wrapper.find('div.mb-2')
+    const badge = header.find('[data-testid="rsvp-accepted-badge"]')
+    expect(badge.text()).toBe('Accepted')
+    expect(badge.classes()).toContain('text-ctp-green')
+    expect(badge.element.previousElementSibling?.tagName.toLowerCase()).toBe('svg')
+    expect(badge.element.nextElementSibling?.textContent).toBe('Team Standup')
+  })
+
+  it.each(['declined', 'tentative'] as const)('shows no Accepted badge when %s', (decision) => {
+    const wrapper = mount(CalendarEventCard, {
+      props: { signal: makeSignal({ rsvpResponse: { decision, respondedAt: '2025-06-01T12:00:00Z' } }) },
+    })
+    expect(wrapper.find('[data-testid="rsvp-accepted-badge"]').exists()).toBe(false)
+  })
+
   it('reflects a declined prior response', () => {
     const wrapper = mount(CalendarEventCard, {
       props: {

@@ -84,6 +84,11 @@ function proposeAlternativeTime() {
       <svg class="h-4 w-4 text-ctp-blue" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M4 0v1H2a2 2 0 00-2 2v11a2 2 0 002 2h12a2 2 0 002-2V3a2 2 0 00-2-2h-2V0h-1v1H5V0H4zm-2 5h12v9H2V5z"/>
       </svg>
+      <span
+        v-if="rsvpStatus === 'accepted' && !isCancelled"
+        data-testid="rsvp-accepted-badge"
+        class="shrink-0 rounded-full bg-ctp-green/15 px-2 py-0.5 text-xs font-semibold text-ctp-green"
+      >Accepted</span>
       <span class="text-sm font-medium text-ctp-text" :class="{ 'line-through text-ctp-subtext0': isCancelled }">{{ signal.data.title }}</span>
       <span
         v-if="isCancelled"
