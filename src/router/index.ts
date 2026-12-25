@@ -35,6 +35,11 @@ export const router = createRouter({
           component: () => import('@/views/ThreadDetailView.vue'),
         },
         {
+          // Digest emails sent before the backend fixed its link point here.
+          path: 'thread/:id',
+          redirect: (to) => ({ name: 'thread-detail', params: { id: to.params.id }, query: to.query }),
+        },
+        {
           path: 'quarantine',
           name: 'quarantine',
           component: () => import('@/views/QuarantineView.vue'),
