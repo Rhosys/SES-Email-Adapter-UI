@@ -3,7 +3,11 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { RefreshCw } from 'lucide-vue-next'
 import { useThreadsStore } from '@/stores/threads'
-import { useThreadLoader, useThreads, useActiveThreadCount, useArchiveThread, useBulkArchive, useBulkMoveToInbox, useBulkLabel } from '@/composables/useThreadQueries'
+import { useThreadLoader, useThreads, useActiveThreadCount, useArchiveWithNewSignalCheck, useBulkArchiveWithNewSignalCheck, useBulkMoveToInbox, useBulkLabel } from '@/composables/useThreadQueries'
+import { useConfirmDialog } from '@/composables/useConfirmDialog'
+import { useToast } from '@/composables/useToast'
+import logger from '@/lib/logger'
+import ConfirmDialog from '@/components/ui/ConfirmDialog.vue'
 import { usePrefetchThreadSignals } from '@/composables/useSignalQueries'
 import { useKeyboardShortcuts } from '@/composables/useKeyboardShortcuts'
 import { useIsMobile } from '@/composables/useIsMobile'
@@ -59,8 +63,10 @@ const anyThreads = useThreads(() => undefined)
 // Active-thread count for the badge (tab-independent), read from the same map.
 const { count: badgeActiveCount, hasMore: badgeHasMore } = useActiveThreadCount()
 
-const archiveMutation = useArchiveThread()
-const bulkArchiveMutation = useBulkArchive()
+const archiveWithNewSignalCheck = useArchiveWithNewSignalCheck()
+const bulkArchiveWithNewSignalCheck = useBulkArchiveWithNewSignalCheck()
+const { dialogOpen, dialogOptions, onConfirm, onCancel } = useConfirmDialog()
+const { notify } = useToast()
 const bulkMoveToInboxMutation = useBulkMoveToInbox()
 const bulkLabelMutation = useBulkLabel()
 
@@ -151,9 +157,15 @@ function openFocused() {
   void router.push({ name: 'thread-detail', params: { id: focusedThreadId.value } })
 }
 
-function archiveFocused() {
-  if (!focusedThreadId.value) return
-  archiveMutation.mutate(focusedThreadId.value)
+async function archiveFocused() {
+  const threadId = focusedThreadId.value
+  if (!threadId) return
+  try {
+    await archiveWithNewSignalCheck(threadId)
+  } catch (e) {
+    logger.warn({ title: 'Archive failed', threadId, error: e })
+    notify('Could not archive this thread — please try again.')
+  }
 }
 
 function selectFocused() {
@@ -190,10 +202,10 @@ function handleLoadMore() {
   void threadLoader.loadMore()
 }
 
-function handleBulkArchive() {
+async function handleBulkArchive() {
   const ids = [...threadsStore.selectedIds]
   threadsStore.clearSelection()
-  return bulkArchiveMutation.mutateAsync(ids)
+  await bulkArchiveWithNewSignalCheck(ids)
 }
 
 function handleBulkMoveToInbox() {
@@ -364,6 +376,16 @@ watch(
   </div>
 
   <InboxZeroCelebration :show="showCelebration" @done="showCelebration = false" />
+
+  <ConfirmDialog
+    :open="dialogOpen"
+    :title="dialogOptions.title"
+    :message="dialogOptions.message"
+    :confirm-label="dialogOptions.confirmLabel"
+    :confirm-variant="dialogOptions.confirmVariant"
+    @confirm="onConfirm"
+    @cancel="onCancel"
+  />
 </template>
 
 <style scoped>

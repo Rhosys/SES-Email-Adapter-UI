@@ -5,6 +5,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import ActiveThreadRow from '@/components/ActiveThreadRow.vue'
 import AllThreadRow from '@/components/AllThreadRow.vue'
 import { NOW_KEY } from '@/composables/useRelativeTime'
+import { useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
 import type { Thread } from '@/types/server'
 
 const nowProvide = { [NOW_KEY as symbol]: ref(Date.now()) }
@@ -80,6 +81,17 @@ describe('ActiveThreadRow', () => {
     const wrapper = mountActive(thread)
     const dots = wrapper.findAll('[aria-label^="Label:"]')
     expect(dots.length).toBe(2)
+  })
+
+  it('shows a New message badge only on threads flagged with unseen signals', () => {
+    const unseen = useThreadsWithUnseenSignals()
+    unseen.clearAll()
+    expect(mountActive(baseThread).find('[data-testid="new-message-badge"]').exists()).toBe(false)
+
+    unseen.mark('thread_1')
+    const badge = mountActive(baseThread).find('[data-testid="new-message-badge"]')
+    expect(badge.text()).toBe('New message')
+    unseen.clearAll()
   })
 })
 

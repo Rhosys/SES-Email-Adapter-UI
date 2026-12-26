@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { useThreads, useArchiveThread } from '@/composables/useThreadQueries'
+import { useThreads, useArchiveWithNewSignalCheck } from '@/composables/useThreadQueries'
 import { useSignalListQuery } from '@/composables/useSignalQueries'
 import { useClipboard } from '@/composables/useClipboard'
 import { isInboundEmailSignal } from '@/lib/signal-guards'
@@ -12,7 +12,7 @@ import WorkflowPanel from './WorkflowPanel.vue'
 const RECENCY_WINDOW_MS = 15 * 60 * 1000
 
 const sortedThreads = useThreads(() => 'active')
-const archiveMutation = useArchiveThread()
+const archiveWithNewSignalCheck = useArchiveWithNewSignalCheck()
 const { copied, copy } = useClipboard()
 
 const archiving = ref(false)
@@ -93,8 +93,11 @@ async function copyAndArchive() {
   if (!authData.value?.code || !highlightThread.value) return
   await copy(authData.value.code)
   archiving.value = true
-  archiveMutation.mutate(highlightThread.value.threadId)
-  archiving.value = false
+  try {
+    await archiveWithNewSignalCheck(highlightThread.value.threadId)
+  } finally {
+    archiving.value = false
+  }
 }
 
 defineExpose({ visible })

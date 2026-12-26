@@ -6,6 +6,7 @@ import { NOW_KEY } from '@/composables/useRelativeTime'
 import { formatRelativeTime } from '@/composables/useFormattedTime'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { useSignalListQuery } from '@/composables/useSignalQueries'
+import { useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
 import { visibleLabels, findLabelMeta } from '@/lib/labels'
 import { aggregateWorkflowPanels } from '@/lib/workflow-aggregator'
 import type { WorkflowGroup } from '@/lib/workflow-aggregator'
@@ -19,6 +20,9 @@ const props = defineProps<{ thread: Thread }>()
 const now = inject(NOW_KEY)
 const { labels } = useLabelsQuery()
 const { signals } = useSignalListQuery(() => props.thread.threadId)
+
+const unseenSignals = useThreadsWithUnseenSignals()
+const hasUnseenSignals = computed(() => unseenSignals.has(props.thread.threadId))
 
 const timestamp = computed(() =>
   now ? formatRelativeTime(props.thread.lastSignalAt ?? props.thread.createdAt, now.value) : '',
@@ -80,6 +84,7 @@ function labelColor(key: string): string {
     <!-- Row 4: Summary [BADGES] -->
     <div class="mt-0.5 flex items-center gap-2">
       <span v-if="thread.summary && thread.subject" class="min-w-0 truncate text-xs text-ctp-subtext0">{{ thread.summary }}</span>
+      <span v-if="hasUnseenSignals" data-testid="new-message-badge" class="shrink-0 rounded-full bg-ctp-peach/15 px-1.5 py-0.5 text-xs text-ctp-peach">New message</span>
       <span v-if="hasPendingSend" class="shrink-0 rounded-full bg-ctp-green/15 px-1.5 py-0.5 text-xs text-ctp-green">Sent</span>
       <span v-if="snoozeBadge" class="shrink-0 rounded-full bg-ctp-yellow/15 px-1.5 py-0.5 text-xs text-ctp-yellow">{{ snoozeBadge }}</span>
       <div v-if="visibleLabels(thread.labels).length" class="flex items-center gap-1.5">

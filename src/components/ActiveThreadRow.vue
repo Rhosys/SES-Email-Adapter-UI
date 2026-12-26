@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import type { Thread } from '@/types/server'
-import { useArchiveThread } from '@/composables/useThreadQueries'
+import { useArchiveWithNewSignalCheck } from '@/composables/useThreadQueries'
+import { useToast } from '@/composables/useToast'
+import logger from '@/lib/logger'
 import ThreadRowContent from './ThreadRowContent.vue'
 import SwipeableThreadRow from './SwipeableThreadRow.vue'
 
 const props = defineProps<{ thread: Thread; selected: boolean; focused?: boolean }>()
 const emit = defineEmits<{ 'toggle-select': [id: string] }>()
 
-const archiveMutation = useArchiveThread()
+const archiveWithNewSignalCheck = useArchiveWithNewSignalCheck()
+const { notify } = useToast()
 
-function archiveThread(close?: () => void) {
+async function archiveThread(close?: () => void) {
   close?.()
-  archiveMutation.mutate(props.thread.threadId)
+  try {
+    await archiveWithNewSignalCheck(props.thread.threadId)
+  } catch (e) {
+    logger.warn({ title: 'Archive failed', threadId: props.thread.threadId, error: e })
+    notify('Could not archive this thread — please try again.')
+  }
 }
 </script>
 

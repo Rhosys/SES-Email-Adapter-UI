@@ -265,8 +265,7 @@ function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
     onSuccess: (threads, _threadIds, context) => {
       updateThreadCache(queryClient, context.accountId, threads)
       for (const thread of threads) {
-        if (targetStatus === 'archived') recentActions.record({ threadId: thread.threadId, action: 'archived', bulkCount: threads.length })
-        else if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
+        if (targetStatus === 'active') recentActions.record({ threadId: thread.threadId, action: 'unarchived' })
       }
     },
   })
@@ -274,6 +273,31 @@ function useBulkThreadStatusMutation(targetStatus: ThreadStatus) {
 
 export function useArchiveThread() {
   return useThreadStatusMutation('archived')
+}
+
+// Threads an archive was refused for because they got signals the user had not seen. Module-level
+// so the inbox rows show the badge whichever component tried the archive.
+const threadsWithUnseenSignals = ref(new Set<string>())
+
+/** Flags threads that received new messages after the user last looked, until they are archived. */
+export function useThreadsWithUnseenSignals() {
+  return {
+    mark: (threadId: string) => { threadsWithUnseenSignals.value.add(threadId) },
+    has: (threadId: string) => threadsWithUnseenSignals.value.has(threadId),
+    clear: (threadId: string) => { threadsWithUnseenSignals.value.delete(threadId) },
+    clearAll: () => { threadsWithUnseenSignals.value.clear() },
+  }
+}
+
+const isNewerSignalsRefusal = (e: unknown) => (e as Partial<ApiError>).status === 412
+
+function useRefetchThread() {
+  const queryClient = useQueryClient()
+  return async function refetchThread(accountId: string, threadId: string): Promise<void> {
+    const result = await api.getThread(accountId, threadId)
+    if (result.isOk()) updateThreadCache(queryClient, accountId, [result.value])
+    await queryClient.invalidateQueries({ queryKey: queryKeys.signals.byThread(accountId, threadId) })
+  }
 }
 
 /**
@@ -285,22 +309,19 @@ export function useArchiveWithNewSignalCheck() {
   const queryClient = useQueryClient()
   const accountStore = useAccountStore()
   const archiveMutation = useArchiveThread()
+  const refetchThread = useRefetchThread()
+  const unseen = useThreadsWithUnseenSignals()
   const { confirm } = useConfirmDialog()
-
-  async function refetchThread(accountId: string, threadId: string): Promise<void> {
-    const result = await api.getThread(accountId, threadId)
-    if (result.isOk()) updateThreadCache(queryClient, accountId, [result.value])
-    await queryClient.invalidateQueries({ queryKey: queryKeys.signals.byThread(accountId, threadId) })
-  }
 
   return async function archive(threadId: string): Promise<'archived' | 'kept'> {
     const accountId = accountStore.accountId!
     const ifUnmodifiedSince = getCachedThread(queryClient, accountId, threadId)?.lastSignalAt ?? undefined
     try {
       await archiveMutation.mutateAsync({ threadId, ifUnmodifiedSince })
+      unseen.clear(threadId)
       return 'archived'
     } catch (e) {
-      if ((e as Partial<ApiError>).status !== 412) throw e
+      if (!isNewerSignalsRefusal(e)) throw e
       const refetched = refetchThread(accountId, threadId)
       const archiveAnyway = await confirm({
         title: 'New messages in this thread',
@@ -309,8 +330,49 @@ export function useArchiveWithNewSignalCheck() {
         confirmVariant: 'primary',
       })
       await refetched
-      return archiveAnyway ? archive(threadId) : 'kept'
+      if (archiveAnyway) return archive(threadId)
+      unseen.mark(threadId)
+      return 'kept'
     }
+  }
+}
+
+/**
+ * Bulk archive that never asks: threads with signals the user has not seen stay in the inbox,
+ * are refetched, and are flagged so the row shows a "New message" badge.
+ */
+export function useBulkArchiveWithNewSignalCheck() {
+  const queryClient = useQueryClient()
+  const accountStore = useAccountStore()
+  const recentActions = useRecentActionsStore()
+  const refetchThread = useRefetchThread()
+  const unseen = useThreadsWithUnseenSignals()
+
+  return async function bulkArchive(threadIds: string[]): Promise<{ archived: string[]; kept: string[] }> {
+    const accountId = accountStore.accountId!
+    const lastSeen = new Map(threadIds.map((id) => [id, getCachedThread(queryClient, accountId, id)?.lastSignalAt ?? undefined]))
+    const context = optimistic(queryClient, accountId, threadIds.map((threadId) => ({ threadId, status: 'archived' as const })))
+    const results = await Promise.all(threadIds.map(async (threadId) => {
+      const ifUnmodifiedSince = lastSeen.get(threadId)
+      return { threadId, result: await api.patchThread(accountId, threadId, { status: 'archived' }, ifUnmodifiedSince ? { ifUnmodifiedSince } : {}) }
+    }))
+
+    const archivedThreads = results.flatMap(({ result }) => (result.isOk() ? [result.value] : []))
+    const failed = results.filter(({ result }) => result.isErr())
+    restoreThreads(queryClient, accountId, context.previous, failed.map(({ threadId }) => threadId))
+    updateThreadCache(queryClient, accountId, archivedThreads)
+    for (const thread of archivedThreads) {
+      unseen.clear(thread.threadId)
+      recentActions.record({ threadId: thread.threadId, action: 'archived', bulkCount: archivedThreads.length })
+    }
+
+    const kept = failed.filter(({ result }) => result.isErr() && isNewerSignalsRefusal(result.error)).map(({ threadId }) => threadId)
+    for (const threadId of kept) unseen.mark(threadId)
+    await Promise.all(kept.map((threadId) => refetchThread(accountId, threadId)))
+
+    const otherFailure = failed.find(({ threadId }) => !kept.includes(threadId))
+    if (otherFailure?.result.isErr()) throw otherFailure.result.error
+    return { archived: archivedThreads.map((t) => t.threadId), kept }
   }
 }
 
@@ -320,10 +382,6 @@ export function useMoveToInbox() {
 
 export function useDeleteThread() {
   return useThreadStatusMutation('deleted')
-}
-
-export function useBulkArchive() {
-  return useBulkThreadStatusMutation('archived')
 }
 
 export function useBulkMoveToInbox() {

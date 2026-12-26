@@ -5,7 +5,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { ok, err } from 'neverthrow'
 import { useAccountStore } from '@/stores/account'
-import { useArchiveWithNewSignalCheck, useThreadMap } from '@/composables/useThreadQueries'
+import { useArchiveWithNewSignalCheck, useBulkArchiveWithNewSignalCheck, useThreadMap, useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { getCachedThread, updateThreadCache } from '@/lib/threadCache'
 import type { Account, Thread } from '@/types/server'
@@ -31,12 +31,14 @@ function thread(overrides: Partial<Thread> = {}): Thread {
 const newerSignals = () => err(new ApiError(412, 'The thread has signals newer than If-Unmodified-Since (THREAD_HAS_NEWER_SIGNALS) [412]'))
 
 // tests/setup.ts installs the per-test QueryClient that both this test and the composable use.
-function mountArchive() {
-  let archive!: ReturnType<typeof useArchiveWithNewSignalCheck>
+function mountComposable<T>(useComposable: () => T): T {
+  let composable!: T
   // useThreadMap keeps the thread cache observed, as any screen showing threads does.
-  mount(defineComponent({ setup() { useThreadMap(); archive = useArchiveWithNewSignalCheck(); return () => h('div') } }))
-  return archive
+  mount(defineComponent({ setup() { useThreadMap(); composable = useComposable(); return () => h('div') } }))
+  return composable
 }
+
+const mountArchive = () => mountComposable(useArchiveWithNewSignalCheck)
 
 describe('useArchiveWithNewSignalCheck — archiving a thread only as the user last saw it', () => {
   let queryClient: QueryClient
@@ -88,5 +90,60 @@ describe('useArchiveWithNewSignalCheck — archiving a thread only as the user l
     await nextTick()
     expect(api.patchThread).toHaveBeenCalledTimes(1)
     expect(getCachedThread(queryClient, ACC, 'thr_1')).toMatchObject({ status: 'active', lastSignalAt: NEWER })
+  })
+})
+
+describe('archiving from the inbox — threads that got new signals are flagged', () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useAccountStore().account = { accountId: ACC, name: 'Test', filtering: { defaultUnknownSenderPolicy: 'quarantine_visible' }, createdAt: '', updatedAt: '' } as Account
+    queryClient = useQueryClient()
+    useThreadsWithUnseenSignals().clearAll()
+  })
+
+  const mountBulk = () => mountComposable(useBulkArchiveWithNewSignalCheck)
+
+  it('bulk archive sends each thread its last seen signal time; refused threads stay active, are refetched and flagged', async () => {
+    updateThreadCache(queryClient, ACC, [thread({ threadId: 'thr_a' }), thread({ threadId: 'thr_b', lastSignalAt: '2026-12-01T09:00:00Z', updatedAt: '2026-12-01T09:00:00Z' })])
+    vi.mocked(api.patchThread).mockImplementation(async (_acc, threadId) => threadId === 'thr_b' ? newerSignals() : ok(thread({ threadId, status: 'archived' })))
+    vi.mocked(api.getThread).mockResolvedValue(ok(thread({ threadId: 'thr_b', lastSignalAt: NEWER, updatedAt: NEWER })))
+
+    const outcome = await mountBulk()(['thr_a', 'thr_b'])
+
+    expect(outcome).toEqual({ archived: ['thr_a'], kept: ['thr_b'] })
+    expect(api.patchThread).toHaveBeenCalledWith(ACC, 'thr_a', { status: 'archived' }, { ifUnmodifiedSince: SEEN })
+    expect(api.patchThread).toHaveBeenCalledWith(ACC, 'thr_b', { status: 'archived' }, { ifUnmodifiedSince: '2026-12-01T09:00:00Z' })
+    await nextTick()
+    expect(getCachedThread(queryClient, ACC, 'thr_a')).toMatchObject({ status: 'archived' })
+    expect(getCachedThread(queryClient, ACC, 'thr_b')).toMatchObject({ status: 'active', lastSignalAt: NEWER })
+    expect(useThreadsWithUnseenSignals().has('thr_b')).toBe(true)
+    expect(useThreadsWithUnseenSignals().has('thr_a')).toBe(false)
+  })
+
+  it('a single archive the user decides against flags the thread too', async () => {
+    updateThreadCache(queryClient, ACC, [thread()])
+    vi.mocked(api.patchThread).mockResolvedValueOnce(newerSignals())
+    vi.mocked(api.getThread).mockResolvedValue(ok(thread({ lastSignalAt: NEWER, updatedAt: NEWER })))
+    const dialog = useConfirmDialog()
+
+    const outcome = mountArchive()('thr_1')
+    await flushPromises()
+    dialog.onCancel()
+
+    expect(await outcome).toBe('kept')
+    expect(useThreadsWithUnseenSignals().has('thr_1')).toBe(true)
+  })
+
+  it('a flagged thread that is then archived is no longer flagged', async () => {
+    updateThreadCache(queryClient, ACC, [thread()])
+    useThreadsWithUnseenSignals().mark('thr_1')
+    vi.mocked(api.patchThread).mockResolvedValue(ok(thread({ status: 'archived' })))
+
+    await mountArchive()('thr_1')
+
+    expect(useThreadsWithUnseenSignals().has('thr_1')).toBe(false)
   })
 })
