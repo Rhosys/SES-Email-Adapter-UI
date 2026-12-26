@@ -73,6 +73,36 @@ describe('CalendarEventCard — external link', () => {
   })
 })
 
+describe('CalendarEventCard — description', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  const descriptionFrame = (data: Partial<CalendarEventSignal['data']>) =>
+    mount(CalendarEventCard, { props: { signal: makeSignal(data) } }).find('iframe[title="Event description"]')
+
+  it('renders the description as markdown, unescaping markdown escapes, in a frame that cannot run scripts', () => {
+    const frame = descriptionFrame({ description: '## Agenda\n* **18:00** \\| Welcome &amp; Coffee' })
+    expect(frame.attributes('srcdoc')).toContain('<h2>Agenda</h2>')
+    expect(frame.attributes('srcdoc')).toContain('<li><strong>18:00</strong> | Welcome &amp; Coffee</li>')
+    expect(frame.attributes('sandbox')).not.toContain('allow-scripts')
+  })
+
+  it("keeps a plain-text description's line breaks", () => {
+    expect(descriptionFrame({ description: 'Line one\nLine two' }).attributes('srcdoc')).toContain('Line one<br>Line two')
+  })
+
+  it("shows the organizer's HTML description in place of the plain one", () => {
+    const srcdoc = descriptionFrame({ description: '**plain**', descriptionHtml: '<p><b>Organizer HTML</b></p>' }).attributes('srcdoc')
+    expect(srcdoc).toContain('<p><b>Organizer HTML</b></p>')
+    expect(srcdoc).not.toContain('<strong>plain</strong>')
+  })
+
+  it('shows no description frame when the event has none', () => {
+    expect(descriptionFrame({}).exists()).toBe(false)
+  })
+})
+
 describe('CalendarEventCard — RSVP buttons', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { marked } from 'marked'
 import type { CalendarEventSignal } from '@/types/server'
 import { useAccountStore } from '@/stores/account'
 import { api } from '@/lib/api'
@@ -39,6 +40,19 @@ const formattedEnd = computed(() => {
 })
 
 const isCancelled = computed(() => Boolean(props.signal.data.cancelledAt))
+
+// Organizers such as Meetup write markdown into the plain-text DESCRIPTION; markdown reads as plain
+// text too, so every description is rendered as markdown, keeping single line breaks. An HTML
+// description the organizer sent (STYLED-DESCRIPTION / X-ALT-DESC) is shown instead when present.
+const descriptionDocument = computed(() => {
+  const { description, descriptionHtml } = props.signal.data
+  const content = descriptionHtml ?? (description ? (marked.parse(description, { breaks: true, async: false }) as string) : '')
+  if (!content) return ''
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    body { margin:0; font-family: ui-sans-serif, system-ui, sans-serif; font-size:12px; line-height:1.5; color:#a6adc8; background:transparent; }
+    a { color:#89b4fa; }
+  </style></head><body>${content}</body></html>`
+})
 
 // The server decides RSVP eligibility (scheduling REQUEST with an organizer, not cancelled) and
 // exposes it as rsvpable. The card never infers it from the signal type.
@@ -122,9 +136,15 @@ function proposeAlternativeTime() {
       <p>
         <span class="text-ctp-subtext0">Organizer:</span> {{ signal.data.organizer || signal.data.organizerName }}
       </p>
-      <p v-if="signal.data.description" class="whitespace-pre-line text-xs text-ctp-subtext0">
-        {{ signal.data.description }}
-      </p>
+      <!-- Organizer-written content: sandboxed without allow-scripts, like the draft preview. -->
+      <iframe
+        v-if="descriptionDocument"
+        :srcdoc="descriptionDocument"
+        sandbox="allow-popups allow-popups-to-escape-sandbox"
+        class="h-48 w-full rounded border border-ctp-surface1"
+        style="border: none"
+        title="Event description"
+      />
       <p v-if="previousValues" class="text-xs text-ctp-peach">
         This event was updated{{ ' ' }}{{ formatDateTime(previousValues.changedAt) }}.
       </p>

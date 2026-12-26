@@ -356,6 +356,8 @@ export interface CalendarPreviousValues {
 export interface CalendarEventData {
   title: string
   description?: string
+  /** The organizer's HTML description (STYLED-DESCRIPTION or X-ALT-DESC). Untrusted: sandboxed frames only. */
+  descriptionHtml?: string
   startTime: string
   endTime?: string
   location?: string
