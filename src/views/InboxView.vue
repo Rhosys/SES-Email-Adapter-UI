@@ -24,6 +24,7 @@ import InboxEmpty from '@/components/InboxEmpty.vue'
 import InboxZeroCelebration from '@/components/InboxZeroCelebration.vue'
 import StatsWidget from '@/components/StatsWidget.vue'
 import ResourcesBanner from '@/components/ResourcesBanner.vue'
+import InboxHighlight from '@/components/InboxHighlight.vue'
 import type { ThreadStatus } from '@/types/server'
 
 const route = useRoute()
@@ -270,6 +271,7 @@ watch(
 
     <!-- pb-24 on mobile clears the fixed InboxTabBar bottom bar -->
     <main class="mx-auto max-w-4xl px-4 pt-4 pb-24 sm:pb-4">
+      <InboxHighlight />
       <StatsWidget class="hidden sm:block" />
       <ResourcesBanner />
 

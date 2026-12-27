@@ -4,16 +4,22 @@ import { RouterLink } from 'vue-router'
 import { useThreads, useArchiveWithNewSignalCheck } from '@/composables/useThreadQueries'
 import { useSignalListQuery } from '@/composables/useSignalQueries'
 import { useClipboard } from '@/composables/useClipboard'
+import { useToast } from '@/composables/useToast'
 import { isInboundEmailSignal } from '@/lib/signal-guards'
-import type { AuthData, Workflow, WorkflowData } from '@/types/server'
-import { isWorkflowEntryVisible } from '@/lib/workflow-visibility'
-import WorkflowPanel from './WorkflowPanel.vue'
+import logger from '@/lib/logger'
+import type { AuthData } from '@/types/server'
+
+/**
+ * The code or sign-in link the user just asked for, at the top of the inbox, because they are
+ * waiting on it and it expires within minutes. Using it archives the thread.
+ */
 
 const RECENCY_WINDOW_MS = 15 * 60 * 1000
 
-const sortedThreads = useThreads(() => 'active')
+const activeThreads = useThreads(() => 'active')
 const archiveWithNewSignalCheck = useArchiveWithNewSignalCheck()
 const { copied, copy } = useClipboard()
+const { notify } = useToast()
 
 const archiving = ref(false)
 const now = ref(Date.now())
@@ -24,29 +30,25 @@ onMounted(() => {
 })
 onUnmounted(() => clearInterval(countdownTimer))
 
-// Most recent active thread with a signal in the last 15 minutes
-const highlightThread = computed(() => {
-  const currentTime = Date.now()
-  return sortedThreads.value.find((t) =>
-    t.status === 'active' && t.lastSignalAt && currentTime - new Date(t.lastSignalAt).getTime() < RECENCY_WINDOW_MS,
-  ) ?? null
-})
+const highlightThread = computed(() =>
+  activeThreads.value.find((t) =>
+    t.workflow === 'auth' && t.lastSignalAt && now.value - new Date(t.lastSignalAt).getTime() < RECENCY_WINDOW_MS,
+  ) ?? null,
+)
 
-// Reactive signal list for the highlighted thread
 const { latestSignal } = useSignalListQuery(() => highlightThread.value?.threadId)
 
-const inboundData = computed(() => {
-  if (!latestSignal.value || !isInboundEmailSignal(latestSignal.value)) return null
-  return latestSignal.value.data
-})
-
-const workflow = computed<Workflow | null>(() => inboundData.value?.workflow ?? null)
-const workflowData = computed<WorkflowData | null>(() => inboundData.value?.workflowData ?? null)
-
-const isAuth = computed(() => workflow.value === 'auth' && workflowData.value)
-const authData = computed<AuthData | null>(() =>
-  isAuth.value ? workflowData.value as AuthData : null,
+const inboundData = computed(() =>
+  latestSignal.value && isInboundEmailSignal(latestSignal.value) && latestSignal.value.data.workflow === 'auth'
+    ? latestSignal.value.data
+    : null,
 )
+
+// A security alert is not something the user is waiting on, so it stays in its row.
+const authData = computed(() => {
+  const data = inboundData.value?.workflowData as AuthData | undefined
+  return data && data.authType !== 'security_alert' ? data : null
+})
 
 const formattedCode = computed(() => {
   const code = authData.value?.code
@@ -54,6 +56,8 @@ const formattedCode = computed(() => {
   if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`
   return code
 })
+
+const linkUrl = computed(() => authData.value?.actionUrl ?? inboundData.value?.actions?.[0]?.url ?? null)
 
 const expiresAt = computed(() => {
   if (!authData.value?.expiresInMinutes || !inboundData.value) return null
@@ -84,28 +88,35 @@ const urgencyClass = computed(() => {
   }
 })
 
-const visible = computed(() =>
-  !!(highlightThread.value && latestSignal.value && workflow.value && workflowData.value &&
-    (isAuth.value || isWorkflowEntryVisible(workflow.value, workflowData.value))),
-)
+const visible = computed(() => !!highlightThread.value && !!authData.value && (!!formattedCode.value || !!linkUrl.value))
 
-async function copyAndArchive() {
-  if (!authData.value?.code || !highlightThread.value) return
-  await copy(authData.value.code)
+async function archiveHighlighted(threadId: string) {
   archiving.value = true
   try {
-    await archiveWithNewSignalCheck(highlightThread.value.threadId)
+    await archiveWithNewSignalCheck(threadId)
+  } catch (e) {
+    logger.warn({ title: 'Archive failed', threadId, error: e })
+    notify('Could not archive this thread — please try again.')
   } finally {
     archiving.value = false
   }
 }
 
-defineExpose({ visible })
+async function copyCodeAndArchive() {
+  if (!authData.value?.code || !highlightThread.value) return
+  const threadId = highlightThread.value.threadId
+  await copy(authData.value.code)
+  await archiveHighlighted(threadId)
+}
+
+async function openLinkAndArchive() {
+  if (!highlightThread.value) return
+  await archiveHighlighted(highlightThread.value.threadId)
+}
 </script>
 
 <template>
   <div v-if="visible && highlightThread" class="mb-4 rounded-lg border border-ctp-surface0 bg-ctp-mantle p-4">
-    <!-- Header: service + thread context -->
     <div class="mb-3 flex items-center justify-between">
       <RouterLink
         :to="{ name: 'thread-detail', params: { id: highlightThread.threadId } }"
@@ -116,26 +127,30 @@ defineExpose({ visible })
       <span v-if="countdown.display" class="text-xs" :class="urgencyClass">{{ countdown.display }}</span>
     </div>
 
-    <!-- Auth: inline code + copy-and-archive button -->
-    <div v-if="authData && formattedCode" class="flex items-center gap-3">
+    <div v-if="formattedCode" class="flex items-center gap-3">
       <code class="rounded bg-ctp-surface1 px-3 py-1.5 font-mono text-xl tracking-widest text-ctp-text">
         {{ formattedCode }}
       </code>
       <button
         class="rounded bg-ctp-blue px-3 py-1.5 text-sm font-medium text-ctp-base transition-opacity hover:opacity-90 disabled:opacity-50"
         :disabled="archiving"
-        @click="copyAndArchive"
+        @click="copyCodeAndArchive"
       >
         {{ copied ? '✓ Copied' : 'Copy code' }}
       </button>
     </div>
 
-    <!-- Non-auth: show WorkflowPanel as-is -->
-    <WorkflowPanel v-else-if="latestSignal" :signal="latestSignal" />
+    <div v-else-if="linkUrl" class="flex items-center gap-3">
+      <span class="text-sm font-semibold text-ctp-text">{{ authData?.service }}</span>
+      <a
+        :href="linkUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="rounded bg-ctp-blue px-3 py-1.5 text-sm font-medium text-ctp-base no-underline transition-opacity hover:opacity-90"
+        @click="openLinkAndArchive"
+      >Open link</a>
+    </div>
 
-    <!-- Jump straight to the thread this panel was built from, rather than hunting
-         for it in the list below. Only shown here — the thread detail screen is
-         already the destination. -->
     <div class="mt-3 flex justify-end border-t border-ctp-surface0 pt-3">
       <RouterLink
         :to="{ name: 'thread-detail', params: { id: highlightThread.threadId } }"

@@ -7,7 +7,7 @@ import InboxView from '@/views/InboxView.vue'
 import { useAccountStore } from '@/stores/account'
 import { useThreadsStore } from '@/stores/threads'
 import { ApiError } from '@/lib/api'
-import type { Thread, Account } from '@/types/server'
+import type { Thread, Account, Signal } from '@/types/server'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
@@ -101,6 +101,32 @@ describe('InboxView — regression gate', () => {
     }))
     const wrapper = await mountView()
     expect(wrapper.findAll('[data-thread-id]')).toHaveLength(2)
+  })
+
+  it('shows a recent sign-in code above the thread list, while its row keeps the inline panel', async () => {
+    const recent = new Date(Date.now() - 60_000).toISOString()
+    vi.mocked(api.listThreads).mockResolvedValue(ok({
+      threads: [mockThread({ threadId: 't_auth', workflow: 'auth', lastSignalAt: recent, createdAt: recent, updatedAt: recent })],
+      pagination: { cursor: null },
+    }))
+    vi.mocked(api.listSignals).mockResolvedValue(ok({
+      signals: [{
+        signalId: 's1', threadId: 't_auth', source: 'system', status: 'active', type: 'email', createdAt: recent,
+        data: {
+          receivedAt: recent, summary: 'Code', from: { address: 'a@stripe.com' }, to: [{ address: 'me@example.com' }], cc: [], subject: 'Code',
+          body: '', attachments: [], headers: {}, recipientAddress: 'me@example.com', workflow: 'auth',
+          workflowData: { authType: 'verification', service: 'Stripe', code: '847291' }, actions: [], spamScore: 0,
+        },
+      } as Signal],
+      pagination: { cursor: null },
+    }))
+
+    const wrapper = await mountView()
+
+    const highlight = wrapper.findComponent({ name: 'InboxHighlight' })
+    expect(highlight.text()).toContain('Copy code')
+    expect(highlight.element.compareDocumentPosition(wrapper.find('[data-thread-id="t_auth"]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.find('[data-thread-id="t_auth"]').text()).toContain('847 291')
   })
 
   it('shows empty state when no threads exist', async () => {
