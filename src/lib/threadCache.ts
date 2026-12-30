@@ -47,6 +47,11 @@ export function restoreThreads(queryClient: QueryClient, accountId: string, prev
   queryClient.setQueryData(key, next)
 }
 
+/** Forgets threads the server no longer has. */
+export function removeThreads(queryClient: QueryClient, accountId: string, threadIds: string[]): void {
+  restoreThreads(queryClient, accountId, undefined, threadIds)
+}
+
 export function getCachedThread(queryClient: QueryClient, accountId: string, threadId: string): CachedThread | undefined {
   return queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId))?.[threadId]
 }

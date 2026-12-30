@@ -8,6 +8,7 @@ import {
   byLastSignalDesc,
   getCachedThread,
   isVisibleThread,
+  removeThreads,
   restoreThreads,
   updateThreadCache,
   type CachedThread,
@@ -16,7 +17,7 @@ import {
 } from '@/lib/threadCache'
 import { useRecentActionsStore } from '@/stores/recentActions'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
-import type { ThreadStatus } from '@/types/server'
+import type { ThreadListItem, ThreadStatus } from '@/types/server'
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
 
@@ -74,6 +75,72 @@ function recordListFetch(accountId: string, status: ThreadStatus | undefined, ha
   listFetches.value = { ...listFetches.value, [listKey(accountId, status)]: { fetchedAt: Date.now(), hasMore } }
 }
 
+// The server's sort key within a status, newest first (both are compared as strings there too).
+const listPosition = (t: Pick<ThreadListItem, 'lastSignalAt' | 'threadId'>) => `${t.lastSignalAt}#${t.threadId}`
+
+const cachedThreads = (queryClient: QueryClient, accountId: string) =>
+  queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId)) ?? {}
+
+const REFETCH_CONCURRENCY = 10
+// Several lists load the same page at app start; each missing thread is refetched once.
+const refetchingMissing = new Set<string>()
+
+/**
+ * Refetches threads a list should have contained but didn't. Being missing doesn't say what
+ * happened to a thread (archived or deleted elsewhere, or the listing is lagging), so ask. A thread
+ * changed here in the meantime is left as it is; one that can't be fetched is retried by the next list.
+ */
+async function refetchMissing(queryClient: QueryClient, accountId: string, missing: CachedThread[]) {
+  const key = (t: CachedThread) => `${accountId}:${t.threadId}`
+  const queue = missing.filter((t) => !refetchingMissing.has(key(t)))
+  for (const t of queue) refetchingMissing.add(key(t))
+
+  async function worker() {
+    for (let t = queue.shift(); t; t = queue.shift()) {
+      try {
+        const res = await api.getThread(accountId, t.threadId)
+        if (getCachedThread(queryClient, accountId, t.threadId) !== t) continue
+        if (res.isOk()) updateThreadCache(queryClient, accountId, [res.value])
+        else if (res.error.status === 404) removeThreads(queryClient, accountId, [t.threadId])
+      } finally {
+        refetchingMissing.delete(key(t))
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(REFETCH_CONCURRENCY, queue.length) }, worker))
+}
+
+/**
+ * Merges one page of a list into the thread map, then refetches cached threads of that status which
+ * fall within the page's range but are not in it. The range runs from the previous page's last
+ * thread (`after`, undefined for page 1) to this page's last thread, or has no older end when this is
+ * the last page. `before` is the map when the request was sent: threads changed since are skipped.
+ * Returns the `after` for the next page.
+ */
+function mergeListPage(
+  queryClient: QueryClient,
+  accountId: string,
+  status: ThreadStatus | undefined,
+  { threads, hasMore, before, after }: { threads: ThreadListItem[]; hasMore: boolean; before: ThreadMap; after: string | undefined },
+): string | undefined {
+  updateThreadCache(queryClient, accountId, threads)
+  const last = threads.at(-1)
+  const end = last ? listPosition(last) : after
+  // The All list has every status, so a thread missing from it can't have a wrong one.
+  if (!status || (hasMore && !last)) return end
+
+  const listed = new Set(threads.map((t) => t.threadId))
+  const missing = Object.values(cachedThreads(queryClient, accountId)).filter((t) =>
+    t.status === status
+    && isVisibleThread(t)
+    && !listed.has(t.threadId)
+    && before[t.threadId] === t
+    && (!after || listPosition(t) < after)
+    && (!hasMore || listPosition(t) > end!))
+  void refetchMissing(queryClient, accountId, missing)
+  return end
+}
+
 /**
  * Loads pages of threads for one status (undefined = every status) into the thread map. The
  * caller owns the cursor: it lives in this instance and is gone when the component unmounts.
@@ -90,6 +157,8 @@ export function useThreadLoader(status: () => ThreadStatus | undefined) {
   const isFetchingNextPage = ref(false)
   const hasFetched = ref(false)
   const error = ref<ApiError | null>(null)
+  // List position of the last thread loaded, where the next page starts.
+  let loadedTo: string | undefined
   // A page-1 fetch supersedes any earlier one still in flight (e.g. a fast tab switch).
   let generation = 0
 
@@ -99,6 +168,7 @@ export function useThreadLoader(status: () => ThreadStatus | undefined) {
     const s = status()
     const gen = ++generation
     isFetching.value = true
+    const before = cachedThreads(queryClient, accountId)
     const res = await api.listThreads(accountId, { status: s, limit: 50, ...(refresh ? { refresh } : {}) })
     if (gen !== generation) return
     isFetching.value = false
@@ -108,9 +178,9 @@ export function useThreadLoader(status: () => ThreadStatus | undefined) {
       return
     }
     error.value = null
-    updateThreadCache(queryClient, accountId, res.value.threads)
     cursor.value = res.value.pagination.cursor ?? undefined
     hasMore.value = !!cursor.value
+    loadedTo = mergeListPage(queryClient, accountId, s, { threads: res.value.threads, hasMore: hasMore.value, before, after: undefined })
     recordListFetch(accountId, s, hasMore.value)
   }
 
@@ -119,16 +189,18 @@ export function useThreadLoader(status: () => ThreadStatus | undefined) {
     if (!accountId || !cursor.value || isFetchingNextPage.value) return
     const gen = generation
     isFetchingNextPage.value = true
-    const res = await api.listThreads(accountId, { status: status(), cursor: cursor.value, limit: 50 })
+    const s = status()
+    const before = cachedThreads(queryClient, accountId)
+    const res = await api.listThreads(accountId, { status: s, cursor: cursor.value, limit: 50 })
     isFetchingNextPage.value = false
     if (gen !== generation) return
     if (res.isErr()) {
       error.value = res.error
       return
     }
-    updateThreadCache(queryClient, accountId, res.value.threads)
     cursor.value = res.value.pagination.cursor ?? undefined
     hasMore.value = !!cursor.value
+    loadedTo = mergeListPage(queryClient, accountId, s, { threads: res.value.threads, hasMore: hasMore.value, before, after: loadedTo })
   }
 
   // `refresh` tells the backend to wake the account's IMAP/JMAP IDLE listener. Sent on the Refresh
@@ -503,10 +575,12 @@ export function usePrefetchActiveThreads() {
     if (!accountId) return
 
     let cursor: string | undefined
+    let after: string | undefined
     for (let i = 0; i < 3; i++) {
+      const before = cachedThreads(queryClient, accountId)
       const page = await unwrap(await api.listThreads(accountId, { status: 'active', limit: 50, cursor }))
-      updateThreadCache(queryClient, accountId, page.threads)
       cursor = page.pagination.cursor ?? undefined
+      after = mergeListPage(queryClient, accountId, 'active', { threads: page.threads, hasMore: !!cursor, before, after })
       if (!cursor) break
     }
     recordListFetch(accountId, 'active', !!cursor)
