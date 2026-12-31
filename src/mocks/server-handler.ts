@@ -250,7 +250,7 @@ export async function handleMockRequest(method: string, url: string, body?: unkn
     const workflow = urlObj.searchParams.get('workflow')
     const status = urlObj.searchParams.get('status')
     const filtered = mockResources.filter((r) =>
-      (!workflow || r.workflow === workflow) && (!status || r.status === status),
+      r.status !== 'suggested' && (!workflow || r.workflow === workflow) && (!status || r.status === status),
     )
     return { status: 200, body: { resources: filtered, pagination: { cursor: null } } }
   }
