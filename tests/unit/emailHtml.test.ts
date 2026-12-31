@@ -53,4 +53,13 @@ describe('wrapEmailHtml — table overflow prevention', () => {
     expect(result).toMatch(/\*:not\(table\)\s*\{[^}]*max-width:\s*100%\s*!important/)
     expect(result).not.toMatch(/table\s*\{[^}]*max-width:\s*100%\s*!important/)
   })
+
+  it('drops <link> elements, which the app CSP would block, and keeps everything around them', () => {
+    const font = '<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:ital,wght@0,400&amp;display=swap" rel="stylesheet" type="text/css">'
+    const result = wrapEmailHtml(`<html><head><title>T</title>${font}<style>.a{color:red}</style></head><body><a href="https://x.test">linked</a></body></html>`)
+    expect(result).not.toContain('<link')
+    expect(result).not.toContain('fonts.googleapis.com')
+    expect(result).toContain('<title>T</title><style>.a{color:red}</style>')
+    expect(result).toContain('<a href="https://x.test">linked</a>')
+  })
 })

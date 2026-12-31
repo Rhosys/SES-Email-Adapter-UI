@@ -99,4 +99,14 @@ describe('ThreadResources', () => {
     const btn = wrapper.findAll('button').find((b) => b.text() === 'Mark active')
     expect(btn).toBeDefined()
   })
+
+  it('offers "Track this event" for suggested events and activates them on click', async () => {
+    const wrapper = mountResources([mockResource({ workflow: 'events', title: 'Monthly Meet', status: 'suggested' })])
+    expect(wrapper.text()).not.toContain('Mark complete')
+    const btn = wrapper.findAll('button').find((b) => b.text() === 'Track this event')!
+    await btn.trigger('click')
+    await flushPromises()
+
+    expect(api.patchResource).toHaveBeenCalledWith('acc_1', 'res_1', { status: 'active' })
+  })
 })

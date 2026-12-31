@@ -14,7 +14,7 @@ const visibleResources = computed(() => {
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(now.getDate() - 7)
   const cutoff = dayKey(sevenDaysAgo)
-  return resources.value.filter((r) => dayKey(r.displayDate ?? r.expectedResolutionDate) >= cutoff)
+  return resources.value.filter((r) => r.status !== 'suggested' && dayKey(r.displayDate ?? r.expectedResolutionDate) >= cutoff)
 })
 
 const activeResources = computed(() => visibleResources.value.filter((r) => r.status !== 'complete'))

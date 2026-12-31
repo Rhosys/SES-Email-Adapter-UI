@@ -891,7 +891,8 @@ export interface StatsResponse {
 
 // ─── Resource ────────────────────────────────────────────────────────────────
 
-export type ResourceStatus = 'active' | 'complete'
+// 'suggested' resources are only returned for their own thread, until the user tracks them.
+export type ResourceStatus = 'active' | 'complete' | 'suggested'
 
 export const RESOURCE_WORKFLOWS = ['package', 'travel', 'payments', 'healthcare', 'job', 'events'] as const
 

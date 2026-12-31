@@ -54,7 +54,11 @@
 // Everything above describes the narrow-viewport containment, which is now
 // scoped to `@media (max-width: 700px)` (the media query is evaluated against
 // the iframe's own width). Wider frames render the sender's layout as-is.
-export function wrapEmailHtml(rawHtml: string): string {
+//
+// <link> elements (almost always web-font stylesheets) are dropped: the app's CSP blocks
+// them, so they only produce console errors. The email's fallback fonts render instead.
+export function wrapEmailHtml(emailHtml: string): string {
+  const rawHtml = emailHtml.replace(/<link\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi, '')
   const markup = `<base target="_blank"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
     html, body { overflow-x: hidden !important; }
     body { margin: 0 !important; padding: 1rem !important; }

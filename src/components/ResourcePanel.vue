@@ -26,6 +26,12 @@ const workflowLabel: Record<ResourceWorkflow, string> = {
   events: 'Event',
 }
 
+const toggleLabel: Record<ResourceStatus, string> = {
+  active: 'Mark complete',
+  complete: 'Mark active',
+  suggested: 'Track this event',
+}
+
 const sortedResources = computed(() =>
   [...props.resources].sort((a, b) => {
     if (a.status === 'active' && b.status !== 'active') return -1
@@ -108,7 +114,7 @@ function handleCardClick(event: MouseEvent, resource: Resource) {
             class="rounded-lg border border-ctp-surface1 px-3 py-1.5 text-xs text-ctp-subtext1 hover:border-ctp-surface2 hover:text-ctp-text"
             @click="handleToggle(resource)"
           >
-            {{ resource.status === 'active' ? 'Mark complete' : 'Mark active' }}
+            {{ toggleLabel[resource.status] }}
           </button>
         </div>
       </div>
