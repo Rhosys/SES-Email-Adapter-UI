@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
-import { ok } from 'neverthrow'
-import { createRouter, createMemoryHistory } from 'vue-router'
+import { useQueryClient } from '@tanstack/vue-query'
+import { ok, err } from 'neverthrow'
+import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import ThreadDetailView from '@/views/ThreadDetailView.vue'
+import SnoozeMenu from '@/components/SnoozeMenu.vue'
 import { useAccountStore } from '@/stores/account'
+import { useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
 import { useToast } from '@/composables/useToast'
+import { getCachedThread } from '@/lib/threadCache'
+import logger from '@/lib/logger'
 import type { Thread, Signal, Workflow } from '@/types/server'
-import type { ApiError } from '@/lib/api'
 
 Element.prototype.scrollIntoView = vi.fn()
 
@@ -35,7 +39,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
   }
 })
 
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 function makeThread(overrides: Partial<Thread> = {}): Thread {
   return {
@@ -329,7 +333,7 @@ describe('ThreadDetailView — signal count badge', () => {
   })
 })
 
-describe('ThreadDetailView — archiving a thread that got new signals', () => {
+describe('ThreadDetailView — archiving and snoozing happen in the background', () => {
   beforeEach(() => {
     pinia = createPinia()
     setActivePinia(pinia)
@@ -345,41 +349,95 @@ describe('ThreadDetailView — archiving a thread that got new signals', () => {
     vi.mocked(api.listAccounts).mockResolvedValue(ok([accountStore.account]))
   })
 
-  async function archiveAndAnswer(answer: 'confirm' | 'cancel') {
-    const { err } = await import('neverthrow')
-    const { ApiError } = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-    const wrapper = await mountView(makeThread(), [mockEmailSignal()])
-    vi.mocked(api.patchThread).mockReset()
-    vi.mocked(api.patchThread)
-      .mockResolvedValueOnce(err(new ApiError(412, 'newer signals [412]')))
-      .mockResolvedValueOnce(ok(makeThread({ status: 'archived', lastSignalAt: '2025-06-02T00:00:00Z' })))
-    vi.mocked(api.getThread).mockResolvedValue(ok(makeThread({ lastSignalAt: '2025-06-02T00:00:00Z', updatedAt: '2025-06-02T00:00:00Z' })))
-    const router = (wrapper.vm as unknown as { $router: { currentRoute: { value: { fullPath: string } } } }).$router
+  type PatchResult = Awaited<ReturnType<typeof api.patchThread>>
 
-    await wrapper.findAll('button').find((b) => b.text() === 'Archive')!.trigger('click')
-    await flushPromises()
-    const dialogButton = document.body.querySelectorAll('button')
-    const label = answer === 'confirm' ? 'Archive anyway' : 'Cancel'
-    const button = [...dialogButton].find((b) => b.textContent?.trim() === label)
-    if (!button) throw new Error(`no "${label}" button among: ${[...dialogButton].map((b) => b.textContent?.trim()).join(' | ')}`)
-    button.click()
-    await flushPromises()
-    return { wrapper, router }
+  /** Mounts the thread and holds the PATCH until `respond` is called. */
+  async function mountWithHeldPatch() {
+    useToast().toasts.value = []
+    useThreadsWithUnseenSignals().clearAll()
+    const wrapper = await mountView(makeThread(), [mockEmailSignal()])
+    let respond!: (result: PatchResult) => void
+    vi.mocked(api.patchThread).mockReset()
+    vi.mocked(api.patchThread).mockReturnValueOnce(new Promise<PatchResult>((resolve) => { respond = resolve }) as never)
+    const router = (wrapper.vm as unknown as { $router: Router }).$router
+    return { wrapper, respond, path: () => router.currentRoute.value.fullPath }
   }
 
-  it('asks before archiving; keeping the thread stays on it and scrolls to its top', async () => {
-    const { router } = await archiveAndAnswer('cancel')
+  const cachedStatus = () => getCachedThread(useQueryClient(), 'acc_1', 'thread_1')?.status
+  const toastMessages = () => useToast().toasts.value.map((t) => t.message)
 
-    expect(api.patchThread).toHaveBeenCalledTimes(1)
-    expect(router.currentRoute.value.fullPath).toBe('/threads/thread_1')
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+  async function clickArchive(wrapper: Awaited<ReturnType<typeof mountView>>) {
+    await wrapper.findAll('button').find((b) => b.text() === 'Archive')!.trigger('click')
+    await flushPromises()
+  }
+
+  it('archive: returns to the inbox with the toast before the server answers', async () => {
+    const { wrapper, respond, path } = await mountWithHeldPatch()
+    await clickArchive(wrapper)
+
+    expect(path()).toBe('/')
+    expect(toastMessages()).toEqual(['Thread archived'])
+    expect(cachedStatus()).toBe('archived')
+    respond(ok(makeThread({ status: 'archived' })))
+    await flushPromises()
   })
 
-  it('archiving anyway sends the new last signal time and leaves the thread', async () => {
-    const { router } = await archiveAndAnswer('confirm')
+  it('snooze: returns to the inbox with the toast before the server answers', async () => {
+    const { wrapper, respond, path } = await mountWithHeldPatch()
+    wrapper.findComponent(SnoozeMenu).vm.$emit('snooze', '2030-01-01T09:00:00.000Z')
+    await flushPromises()
 
-    expect(api.patchThread).toHaveBeenLastCalledWith('acc_1', 'thread_1', { status: 'archived' }, { ifUnmodifiedSince: '2025-06-02T00:00:00Z' })
-    expect(router.currentRoute.value.fullPath).toBe('/')
+    expect(path()).toBe('/')
+    expect(toastMessages()).toEqual(['Thread snoozed'])
+    expect(cachedStatus()).toBe('archived')
+    respond(ok(makeThread({ status: 'archived' })))
+    await flushPromises()
+  })
+
+  it.each(['archive', 'snooze'])('%s failure: is only logged, and the thread is active again', async (action) => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined as never)
+    const { wrapper, respond, path } = await mountWithHeldPatch()
+    if (action === 'archive') await clickArchive(wrapper)
+    else wrapper.findComponent(SnoozeMenu).vm.$emit('snooze', '2030-01-01T09:00:00.000Z')
+    await flushPromises()
+    const toasts = toastMessages()
+    respond(err(new ApiError(500, 'boom')))
+    await flushPromises()
+
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'thread_1' }))
+    expect(path()).toBe('/')
+    expect(toastMessages()).toEqual(toasts)
+    expect(cachedStatus()).toBe('active')
+    warn.mockRestore()
+  })
+
+  it('a thread that got new messages stays in the inbox, flagged, without asking', async () => {
+    const { wrapper, respond, path } = await mountWithHeldPatch()
+    await clickArchive(wrapper)
+    respond(err(new ApiError(412, 'newer signals [412]')))
+    await flushPromises()
+
+    expect(path()).toBe('/')
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(cachedStatus()).toBe('active')
+    expect(useThreadsWithUnseenSignals().has('thread_1')).toBe(true)
+  })
+
+  it('undo before the server answers waits for the archive, then moves the thread back', async () => {
+    const { wrapper, respond, path } = await mountWithHeldPatch()
+    vi.mocked(api.patchThread).mockResolvedValueOnce(ok(makeThread()))
+    await clickArchive(wrapper)
+    const { toasts, undo } = useToast()
+    undo(toasts.value[0].id)
+    await flushPromises()
+
+    expect(path()).toBe('/threads/thread_1')
+    expect(api.patchThread).toHaveBeenCalledTimes(1)
+    respond(ok(makeThread({ status: 'archived' })))
+    await flushPromises()
+
+    expect(vi.mocked(api.patchThread).mock.calls[1].slice(0, 3)).toEqual(['acc_1', 'thread_1', { status: 'active' }])
+    expect(cachedStatus()).toBe('active')
   })
 })
 

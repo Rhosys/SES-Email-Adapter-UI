@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, computed, ref, nextTick, watch } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
-import { useThreadDetailQuery, useArchiveWithNewSignalCheck, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
+import { useThreadDetailQuery, useBulkArchiveWithNewSignalCheck, useMoveToInbox, useDeleteThread, useLabelThread, useSnoozeThread, useUnsubscribeThread, useSetThreadSaved } from '@/composables/useThreadQueries'
 import { useSignalListQuery, useCreateDraft as useCreateDraftMutation } from '@/composables/useSignalQueries'
 import { useToast } from '@/composables/useToast'
 import { useDeferredHide } from '@/composables/useDeferredHide'
@@ -18,6 +18,7 @@ import { useThreadResourcesQuery } from '@/composables/useResourceQueries'
 import { visibleLabels, findLabelMeta } from '@/lib/labels'
 import { useLabelsQuery } from '@/composables/useLabelsQueries'
 import { api } from '@/lib/api'
+import logger from '@/lib/logger'
 import RecentlyUpdatedBadge from '@/components/RecentlyUpdatedBadge.vue'
 import WorkflowPanel from '@/components/WorkflowPanel.vue'
 import UnsubscribePanel from '@/components/panels/UnsubscribePanel.vue'
@@ -43,8 +44,7 @@ const { dialogOpen, dialogOptions, confirm: confirmAction, onConfirm, onCancel }
 
 const updating = ref(false)
 
-const archiveUnlessNewSignals = useArchiveWithNewSignalCheck()
-const threadHeader = ref<HTMLElement | null>(null)
+const archiveUnlessNewSignals = useBulkArchiveWithNewSignalCheck()
 const moveToInboxMutation = useMoveToInbox()
 const deleteMutation = useDeleteThread()
 const labelMutation = useLabelThread()
@@ -218,49 +218,46 @@ async function onSignalReprocessed() {
   }
 }
 
-async function archive() {
+/**
+ * Returns to the inbox with an undo toast straight away, while `request` runs in the background. It
+ * resolves whether the thread left the inbox. A failure is only logged: the thread's optimistic
+ * status is rolled back, so it shows up in the inbox again.
+ */
+function leaveThread(message: string, request: Promise<boolean>, submessage?: string) {
   const id = threadId.value
-  const summary = thread.value?.summary
   const returnPath = route.fullPath
-  let outcome: 'archived' | 'kept'
-  try {
-    outcome = await archiveUnlessNewSignals(id)
-  } catch {
-    notify('Could not archive this thread — please try again.')
-    return
-  }
-  if (outcome === 'kept') {
-    threadHeader.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    return
-  }
+  const settled = request.catch((e: unknown) => {
+    logger.warn({ title: `${message} optimistically, but the request failed`, threadId: id, error: e })
+    return false
+  })
   showUndo(
-    'Thread archived',
-    () => {
-      moveToInboxMutation.mutate(id)
+    message,
+    async () => {
       void router.push(returnPath)
+      // Sent only after the first request is answered, so the server can't apply the two out of order.
+      if (!(await settled)) return
+      try {
+        await moveToInboxMutation.mutateAsync(id)
+      } catch (e) {
+        logger.warn({ title: 'Undo failed: could not move thread back to inbox', threadId: id, error: e })
+      }
     },
     8_000,
-    { submessage: summary ? summary.slice(0, 70) : undefined },
+    { submessage },
   )
-  void router.push('/')
+  return router.push('/')
 }
 
-async function snooze(isoTime: string) {
+// Never asks: if the thread got messages the user hasn't seen, it stays in the inbox with a badge.
+async function archive() {
   const id = threadId.value
-  const returnPath = route.fullPath
-  snoozeMutation.mutate({ threadId: id, followupAt: isoTime }, {
-    onSuccess: () => {
-      showUndo(
-        'Thread snoozed',
-        () => {
-          moveToInboxMutation.mutate(id)
-          void router.push(returnPath)
-        },
-        8_000,
-      )
-      void router.push('/')
-    },
-  })
+  const request = archiveUnlessNewSignals([id]).then(({ archived }) => archived.includes(id))
+  await leaveThread('Thread archived', request, thread.value?.summary?.slice(0, 70))
+}
+
+function snooze(isoTime: string) {
+  const request = snoozeMutation.mutateAsync({ threadId: threadId.value, followupAt: isoTime }).then(() => true)
+  void leaveThread('Thread snoozed', request)
 }
 
 async function unsubscribe() {
@@ -616,7 +613,7 @@ async function removeLabel(label: string) {
 
     <template v-else-if="thread">
       <!-- Thread header -->
-      <div ref="threadHeader" class="mb-6">
+      <div class="mb-6">
         <!-- Line 1: Primary badge + Summary (multiline allowed) -->
         <!-- Mobile: full-width narrow alert bar -->
         <div
