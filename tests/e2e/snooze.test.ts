@@ -65,3 +65,27 @@ for (const listingLags of [false, true]) {
     await expect(page.getByText('thread snz_1').filter({ visible: true })).toHaveCount(0)
   })
 }
+
+test('archiving returns to the inbox at once, while the request is still in flight', async ({ page }) => {
+  await stubAccounts(page)
+  await stubApi(page, { listingLags: false })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/accounts/*/threads/snz_1', async (route: Route) => {
+    if (route.request().method() === 'PATCH') await held
+    return route.fallback()
+  })
+  await gotoAuthed(page, '/')
+  await page.getByText('thread snz_1').filter({ visible: true }).first().click()
+  await expect(page).toHaveURL(/\/threads\/snz_1/)
+
+  const listed = page.waitForResponse(/\/threads\?.*status=active/)
+  await page.getByRole('button', { name: 'Archive', exact: true }).filter({ visible: true }).first().click()
+
+  await expect(page).toHaveURL(/\/$|\/\?/)
+  await expect(page.getByText('Thread archived').first()).toBeVisible()
+  await listed
+  await expect(page.getByText('thread keep_1').filter({ visible: true }).first()).toBeVisible()
+  await expect(page.locator('[data-thread-id="snz_1"]')).toHaveCount(0)
+  release()
+})

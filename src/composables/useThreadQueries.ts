@@ -81,6 +81,25 @@ const listPosition = (t: Pick<ThreadListItem, 'lastSignalAt' | 'threadId'>) => `
 const cachedThreads = (queryClient: QueryClient, accountId: string) =>
   queryClient.getQueryData<ThreadMap>(queryKeys.threads(accountId)) ?? {}
 
+// Threads whose status change is still on its way to the server. Until it is answered, anything read
+// from the server may predate it, and writing that to the cache would undo the optimistic status.
+const pendingStatusChanges = new Set<string>()
+
+async function holdStatus<T>(threadIds: string[], request: Promise<T>): Promise<T> {
+  for (const id of threadIds) pendingStatusChanges.add(id)
+  try {
+    return await request
+  } finally {
+    for (const id of threadIds) pendingStatusChanges.delete(id)
+  }
+}
+
+/** Caches threads read from the server, except cached ones with a status change still in flight. */
+function cacheFetchedThreads(queryClient: QueryClient, accountId: string, threads: ThreadPatch[]) {
+  const cached = cachedThreads(queryClient, accountId)
+  updateThreadCache(queryClient, accountId, threads.filter((t) => !cached[t.threadId] || !pendingStatusChanges.has(t.threadId)))
+}
+
 const REFETCH_CONCURRENCY = 10
 // Several lists load the same page at app start; each missing thread is refetched once.
 const refetchingMissing = new Set<string>()
@@ -123,7 +142,7 @@ function mergeListPage(
   status: ThreadStatus | undefined,
   { threads, hasMore, before, after }: { threads: ThreadListItem[]; hasMore: boolean; before: ThreadMap; after: string | undefined },
 ): string | undefined {
-  updateThreadCache(queryClient, accountId, threads)
+  cacheFetchedThreads(queryClient, accountId, threads)
   const last = threads.at(-1)
   const end = last ? listPosition(last) : after
   // The All list has every status, so a thread missing from it can't have a wrong one.
@@ -134,6 +153,7 @@ function mergeListPage(
     t.status === status
     && isVisibleThread(t)
     && !listed.has(t.threadId)
+    && !pendingStatusChanges.has(t.threadId)
     && before[t.threadId] === t
     && (!after || listPosition(t) < after)
     && (!hasMore || listPosition(t) > end!))
@@ -262,7 +282,7 @@ export function useThreadDetailQuery(threadId: () => string | undefined) {
     queryKey: computed(() => queryKeys.threadDetailFetch(accountId.value!, threadId()!)),
     queryFn: async () => {
       const thread = unwrap(await api.getThread(accountId.value!, threadId()!))
-      updateThreadCache(queryClient, accountId.value!, [thread])
+      cacheFetchedThreads(queryClient, accountId.value!, [thread])
       return Date.now()
     },
     enabled: computed(() => !!accountId.value && !!threadId()),
@@ -306,7 +326,8 @@ function useThreadStatusMutation(targetStatus: ThreadStatus) {
   return useMutation({
     mutationFn: async (change: ThreadStatusChange) => {
       const ifUnmodifiedSince = typeof change === 'string' ? undefined : change.ifUnmodifiedSince
-      return unwrap(await api.patchThread(accountStore.accountId!, changedThreadId(change), { status: targetStatus }, ifUnmodifiedSince ? { ifUnmodifiedSince } : {}))
+      const threadId = changedThreadId(change)
+      return unwrap(await holdStatus([threadId], api.patchThread(accountStore.accountId!, threadId, { status: targetStatus }, ifUnmodifiedSince ? { ifUnmodifiedSince } : {})))
     },
     onMutate: (change) => optimistic(queryClient, accountStore.accountId!, [{ threadId: changedThreadId(change), status: targetStatus }]),
     onError: (_err, _threadId, context) => rollback(queryClient, context),
@@ -424,10 +445,10 @@ export function useBulkArchiveWithNewSignalCheck() {
     const accountId = accountStore.accountId!
     const lastSeen = new Map(threadIds.map((id) => [id, getCachedThread(queryClient, accountId, id)?.lastSignalAt ?? undefined]))
     const context = optimistic(queryClient, accountId, threadIds.map((threadId) => ({ threadId, status: 'archived' as const })))
-    const results = await Promise.all(threadIds.map(async (threadId) => {
+    const results = await holdStatus(threadIds, Promise.all(threadIds.map(async (threadId) => {
       const ifUnmodifiedSince = lastSeen.get(threadId)
       return { threadId, result: await api.patchThread(accountId, threadId, { status: 'archived' }, ifUnmodifiedSince ? { ifUnmodifiedSince } : {}) }
-    }))
+    })))
 
     const archivedThreads = results.flatMap(({ result }) => (result.isOk() ? [result.value] : []))
     const failed = results.filter(({ result }) => result.isErr())
@@ -540,7 +561,7 @@ export function useSnoozeThread() {
     // Snoozing archives the thread (leaves the active list) and sets the followup wake-up time.
     // Sending status explicitly keeps the client correct independent of backend defaulting.
     mutationFn: async ({ threadId, followupAt }: { threadId: string; followupAt: string }) =>
-      unwrap(await api.patchThread(accountStore.accountId!, threadId, { status: 'archived', followupAt })),
+      unwrap(await holdStatus([threadId], api.patchThread(accountStore.accountId!, threadId, { status: 'archived', followupAt }))),
     onMutate: ({ threadId, followupAt }) =>
       optimistic(queryClient, accountStore.accountId!, [{ threadId, status: 'archived', followupAt }]),
     onError: (_err, _vars, context) => rollback(queryClient, context),

@@ -35,7 +35,7 @@ function formatRemaining(ms: number): string {
 <template>
   <Teleport to="body">
     <div
-      class="pointer-events-none fixed bottom-6 right-6 z-[200] flex flex-col gap-3"
+      class="pointer-events-none fixed bottom-3 right-3 z-[200] flex flex-col gap-3 sm:bottom-6 sm:right-6"
       role="region"
       aria-live="polite"
       aria-atomic="false"
@@ -62,13 +62,12 @@ function formatRemaining(ms: number): string {
         <div
           v-else
           role="status"
-          class="pointer-events-auto flex w-[48rem] max-w-[calc(100vw-3rem)] items-center gap-5 rounded-3xl border border-ctp-surface1 bg-ctp-mantle px-8 py-7 shadow-2xl"
+          class="pointer-events-auto flex w-[48rem] max-w-[calc(100vw-1.5rem)] items-center gap-3 rounded-3xl border border-ctp-surface1 bg-ctp-mantle p-4 shadow-2xl sm:max-w-[calc(100vw-3rem)] sm:gap-5 sm:px-8 sm:py-7"
         >
           <!-- Countdown ring -->
           <div class="shrink-0">
             <svg
-              :width="72"
-              :height="72"
+              class="h-10 w-10 sm:h-[72px] sm:w-[72px]"
               viewBox="0 0 72 72"
               aria-hidden="true"
               overflow="visible"
@@ -116,16 +115,16 @@ function formatRemaining(ms: number): string {
 
           <!-- Message -->
           <div class="min-w-0 flex-1">
-            <p class="text-xl font-semibold text-ctp-text">{{ toast.message }}</p>
-            <p v-if="toast.submessage" class="mt-1 truncate text-base text-ctp-subtext0">
+            <p class="text-base font-semibold text-ctp-text sm:text-xl">{{ toast.message }}</p>
+            <p v-if="toast.submessage" class="mt-1 truncate text-sm text-ctp-subtext0 sm:text-base">
               {{ toast.submessage }}
             </p>
           </div>
 
           <!-- Actions -->
-          <div class="flex shrink-0 items-center gap-3">
+          <div class="flex shrink-0 items-center gap-1 sm:gap-3">
             <button
-              class="rounded-xl bg-ctp-mauve px-6 py-3 text-lg font-semibold text-ctp-base transition-opacity hover:opacity-90 active:scale-95"
+              class="rounded-xl bg-ctp-mauve px-4 py-2 text-base font-semibold text-ctp-base transition-opacity hover:opacity-90 active:scale-95 sm:px-6 sm:py-3 sm:text-lg"
               @click="undo(toast.id)"
             >
               {{ toast.undoLabel }}
@@ -133,7 +132,7 @@ function formatRemaining(ms: number): string {
             <!-- ✕ only on undo-type toasts; deferred toasts commit on dismiss so we omit it -->
             <button
               v-if="toast.type === 'undo'"
-              class="flex h-10 w-10 items-center justify-center rounded-xl text-ctp-subtext0 transition-colors hover:bg-ctp-surface0 hover:text-ctp-text"
+              class="flex h-8 w-8 items-center justify-center rounded-xl text-ctp-subtext0 transition-colors hover:bg-ctp-surface0 hover:text-ctp-text sm:h-10 sm:w-10"
               aria-label="Dismiss"
               @click="dismiss(toast.id)"
             >

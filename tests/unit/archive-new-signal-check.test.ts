@@ -5,14 +5,14 @@ import { setActivePinia, createPinia } from 'pinia'
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { ok, err } from 'neverthrow'
 import { useAccountStore } from '@/stores/account'
-import { useArchiveWithNewSignalCheck, useBulkArchiveWithNewSignalCheck, useThreadMap, useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
+import { useArchiveWithNewSignalCheck, useBulkArchiveWithNewSignalCheck, useThreadLoader, useThreadMap, useThreadsWithUnseenSignals } from '@/composables/useThreadQueries'
 import { useConfirmDialog } from '@/composables/useConfirmDialog'
 import { getCachedThread, updateThreadCache } from '@/lib/threadCache'
 import type { Account, Thread } from '@/types/server'
 
 vi.mock('@/lib/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api')>()
-  return { ...actual, api: { patchThread: vi.fn(), getThread: vi.fn() } }
+  return { ...actual, api: { patchThread: vi.fn(), getThread: vi.fn(), listThreads: vi.fn() } }
 })
 import { api, ApiError } from '@/lib/api'
 
@@ -121,6 +121,22 @@ describe('archiving from the inbox — threads that got new signals are flagged'
     expect(getCachedThread(queryClient, ACC, 'thr_b')).toMatchObject({ status: 'active', lastSignalAt: NEWER })
     expect(useThreadsWithUnseenSignals().has('thr_b')).toBe(true)
     expect(useThreadsWithUnseenSignals().has('thr_a')).toBe(false)
+  })
+
+  it('a list loaded while the archive is in flight does not bring the thread back', async () => {
+    updateThreadCache(queryClient, ACC, [thread()])
+    let respond!: (result: Awaited<ReturnType<typeof api.patchThread>>) => void
+    vi.mocked(api.patchThread).mockReturnValueOnce(new Promise((resolve) => { respond = resolve }) as never)
+    vi.mocked(api.listThreads).mockResolvedValue(ok({ threads: [thread()], pagination: { cursor: null } }) as never)
+
+    const outcome = mountBulk()(['thr_1'])
+    mountComposable(() => useThreadLoader(() => 'active'))
+    await flushPromises()
+
+    expect(api.listThreads).toHaveBeenCalled()
+    expect(getCachedThread(queryClient, ACC, 'thr_1')).toMatchObject({ status: 'archived' })
+    respond(ok(thread({ status: 'archived' })))
+    await outcome
   })
 
   it('a single archive the user decides against flags the thread too', async () => {
